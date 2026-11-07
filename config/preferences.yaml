@@ -1,0 +1,48 @@
+# 선호 조건 — 하드 필터는 제외 자치구와 자격 FAIL만. 나머지는 점수(0~100)로 반영(유동적).
+excluded_districts: [강서구, 관악구, 구로구, 금천구, 동작구, 마포구, 서대문구, 양천구, 영등포구, 은평구]
+include_regions: [서울특별시]          # 경기 인접 시 포함 예: [서울특별시, 경기도] + include_cities
+include_cities: []                     # 예: [구리, 하남, 과천, 성남, 남양주] — 서울 외 공고는 제목에 시 이름이 있을 때만
+hard_exclude_districts: true           # false면 제외 자치구도 점수 상한 20점으로 '참고'에 노출
+
+# 역세권: t_walk = 직선거리 × circuity / speed  → 기본값에서 15분 ⇔ 직선 865 m
+max_walk_min: 15
+walk_speed_m_per_min: 75
+circuity: 1.3
+
+min_area_m2: 39                        # 전용면적
+min_rooms: 2
+
+budget:                                # 미정 → null이면 '월 환산비용'(월세 + 보증금×4%/12)으로 상대평가
+  jeonse_max_deposit: null             # 전세형 보증금 상한(원), 예: 300000000
+  monthly_max_deposit: null            # 월세형 보증금 상한(원), 예: 100000000
+  monthly_max_rent: null               # 월세형 월세 상한(원), 예: 600000
+  opportunity_rate: 0.04               # 보증금 기회비용(연) — 전월세 비교용
+  max_monthly_equivalent: null         # 월 환산비용 상한(원)
+
+include_private_youth_safe: true       # 청년안심주택 민간임대(공공지원민간임대, 시세 75~85%) 포함 여부
+
+weights: {eligibility: 0.25, location: 0.15, station: 0.15, area: 0.10, rooms: 0.10, cost: 0.15, program: 0.10}
+
+# 사업 유형 선호(0~1) — 거주 안정성(기간)·임대료 수준·신혼 혜택 기준의 초기값. 원하는 대로 조정.
+program_priority:
+  mirinae_apt: 0.95        # 장기전세Ⅱ 미리내집: 시세 80% 이하 전세, 최장 20년, 출산 인센티브
+  long_jeonse: 0.85        # 장기전세Ⅰ
+  youth_safe_public: 0.85  # 청년안심주택 공공임대(시세 30~70%), 역세권
+  happy: 0.80
+  happy_nhtown: 0.80
+  national: 0.80
+  integrated: 0.80
+  buy_nw1: 0.75            # 시세 30~40%, 다가구·다세대 위주
+  mirinae_house: 0.65
+  buy_nw2: 0.60
+  custom_nw: 0.60
+  long_safe_nw: 0.60
+  jeonse_nw1: 0.55         # 직접 집을 구해야 함(위치 추천 대상 아님)
+  jeonse_nw2: 0.50
+  ddeun: 0.50
+  general_buy: 0.40
+  youth_safe_private: 0.35 # 공공지원민간임대(시세 75~85%)
+  unknown: 0.30
+
+deadline_alert_days: 7
+workplaces: []             # 예: [{name: 본인 직장, station: 강남역}, {name: 배우자 직장, station: 시청역}]

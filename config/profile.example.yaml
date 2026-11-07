@@ -1,0 +1,46 @@
+# 신청자 프로필 — config/profile.yaml 로 복사해 작성 (개인정보: .gitignore로 커밋 제외됨)
+# 금액: 원(세전). 날짜: YYYY-MM-DD. 모르면 null → 해당 체크는 '미확인' 표시.
+# [필수] 없으면 자격 판정 불가 / [가점] 순위·가점 계산용 / [선택]
+
+applicant:
+  birth_date: null              # [필수] 청년안심주택 신청자 19~39세, 장기전세 나이 가점
+  monthly_income: null          # [필수] 세전 월평균소득 = 연간 근로+사업+재산+기타소득 ÷ 12
+  employed: null
+spouse:                         # 예비신혼이면 예비배우자
+  birth_date: null
+  monthly_income: null          # [필수] >0 이면 맞벌이(근로·사업소득) → 맞벌이 기준 적용
+  employed: null
+
+marital_status: married         # [필수] married | engaged(예비신혼부부)
+marriage_date: null             # [필수] 혼인신고일(예정일). 7년 이내 판정, 국민임대 혼인기간 가점
+children_birth_dates: []        # [필수] 자녀 생년월일. 2023-03-28 이후 출생 → 소득 +10/20%p·자산 상향, 2세 미만/신생아 우선
+pregnant: false                 # [필수] 태아 = 자녀·가구원으로 인정(임신진단서)
+other_members: 0                # 부부·자녀 외 같은 등본 세대원(직계존속 등) — 소득·자산 합산
+other_members_monthly_income: 0
+
+all_members_homeless: null      # [필수] 세대 전원 무주택(분양권·입주권도 주택으로 봄)
+owns_presale_right: null        # [필수] 분양권·입주권 보유
+ever_owned_home: null           # [필수: 미리내집] 부부 중 주택 소유 이력 → 미리내집은 공고일 전 5년 계속 무주택 요건
+last_home_disposal_date: null   # 소유 이력이 있으면 마지막 처분일
+homeless_since: null            # [가점: 장기전세] 무주택기간 기산일 = 만30세 또는 혼인신고일 중 빠른 날
+                                #   (주택 처분 이력이 있으면 처분일 이후)
+past_long_jeonse_contract: null # [가점] 과거 장기전세 계약일(본인·배우자) → 미리내집·장기전세 감점
+
+total_assets: null              # [필수] 부동산(공시가)+자동차+금융자산(예금·주식·보험해약금 등)+일반자산(임차보증금 포함)−부채
+car_value: null                 # [필수] 비영업용 승용차 차량기준가액(2대 이상이면 최고가 1대로 판정, 총자산엔 전부 합산)
+
+subscription:                   # [필수/가점] 부부 각각 기재 → 미리내집은 납입회차 부부 합산
+  - holder: applicant           # applicant | spouse
+    kind: 주택청약종합저축
+    opened: null                # 가입일 (장기전세 1순위: 가입 2년·24회 / 국민임대 50㎡↑: 6개월·6회)
+    payments: null              # 납입 인정 회차 (청약홈 '순위(가입)확인서' 기준)
+    recognized_amount: null     # 납입 인정 금액(원)
+
+current_district: null          # [필수] 현 거주 자치구(예: 성동구) — SH 사업 서울 거주 요건, 행복주택 해당 자치구 우선
+seoul_residence_since: null     # [가점] 신청자 서울 최종 전입일(연속, 성년 이후) — 장기전세·미리내집·국민임대·매입
+spouse_seoul_residence_since: null  # [가점] 배우자 서울 최종 전입일 — 미리내집 거주기간 부부 합산
+district_residence_since: null  # [선택] 현 자치구 연속 거주 시작일
+welfare_status: none            # none | 수급 | 차상위 — 매입·청년안심 공공 1순위/가점, 임대료 구간
+supports_parent_65: false       # 65세 이상 직계존속 부양(같은 등본) — 매입 가점
+currently_in_public_rental: false
+disability_or_merit: false      # 장애인·국가유공자 — 자동차 기준 예외, 매입 가점

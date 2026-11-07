@@ -1,0 +1,2 @@
+# crontab -e 에 추가 (경로 수정). 시스템 시간대가 Asia/Seoul 이라고 가정.
+40 18 * * * cd /path/to/h00me-rental-agent && .venv/bin/python -m rental_agent run --notify >> logs/agent.log 2>&1

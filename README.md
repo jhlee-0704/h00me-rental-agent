@@ -1,0 +1,120 @@
+# h00me-rental-agent
+
+신혼부부 자격 기준 서울 공공임대 공고를 매일 확인해 **자격 판정 + 선호 적합도(0–100)** 를 계산하고,
+결과를 **디스코드**로 보내는 개인용 에이전트. 개인 PC(국내 IP)에서 실행하는 것을 기본으로 한다.
+
+```
+수집   서울주거포털(SH·LH 목록) · SH 원문(상세·첨부) · LH 공공데이터 API(국내 IP+키) · 청년안심주택(목록·PDF)
+분류   사업 유형(제목·정책코드) → 자치구(제목·주소·단지명, 동→구 1,075개)
+추출   첨부 PDF/XLSX 표 → 신혼부부 세대(단지·주소·전용면적·보증금/월세 옵션)
+판정   config/rules.yaml (2026 기준, 출처 표기) × config/profile.yaml → 적합/경계/미확인/부적합 + 순위·가점
+점수   위치·역 도보·면적·방·비용·사업 선호 가중합 → reports/YYYY-MM-DD.md + 디스코드
+```
+
+## 1. 설치 (최초 1회)
+
+Python 3.10 이상, git 필요.
+
+```bash
+git clone https://github.com/jhlee-0704/h00me-rental-agent.git
+cd h00me-rental-agent
+python -m venv .venv
+# Windows: .venv\Scripts\activate    macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env                                  # Windows: copy .env.example .env
+cp config/profile.example.yaml config/profile.yaml    # Windows: copy ...
+```
+
+## 2. 설정
+
+### 2-1. 디스코드 (둘 중 하나)
+
+**봇 (권장)**
+1. https://discord.com/developers/applications → New Application → 이름 입력
+2. 왼쪽 **Bot** → **Reset Token** → 토큰 복사 → `.env`의 `DISCORD_BOT_TOKEN`
+3. 왼쪽 **OAuth2 → URL Generator** → Scopes: `bot` → Bot Permissions: `View Channels`, `Send Messages`, `Embed Links`, `Attach Files` → 생성된 URL 열어 내 서버에 초대
+4. 디스코드 앱 **설정 → 고급 → 개발자 모드** 켜기
+   - 채널로 받기: 채널 우클릭 → **채널 ID 복사** → `DISCORD_CHANNEL_ID`
+   - DM으로 받기: 내 프로필 우클릭 → **사용자 ID 복사** → `DISCORD_USER_ID` (봇과 같은 서버에 있어야 함)
+
+**웹훅 (봇 없이)**: 서버 설정 → 연동 → 웹후크 → 새 웹후크 → 채널 선택 → URL 복사 → `DISCORD_WEBHOOK_URL`
+
+토큰·URL은 비밀번호와 같다. 채팅·저장소에 붙여넣지 말 것(`.env`는 git 제외).
+
+### 2-2. LH API 키 (권장, 국내 IP에서만 동작)
+1. https://www.data.go.kr 로그인 → "한국토지주택공사_분양임대공고문 조회 서비스" 검색 → **활용신청**
+2. 마이페이지 → 개발계정 → **일반 인증키(Decoding)** 복사 → `.env`의 `LH_API_KEY`
+   (승인 직후 1~2시간은 'SERVICE KEY IS NOT REGISTERED' 응답이 날 수 있음)
+
+키가 없으면 LH 공고는 서울주거포털 목록 수준(제목·유형·마감)만 판정한다.
+
+### 2-3. 선택: 카카오 REST API 키
+https://developers.kakao.com → 내 애플리케이션 → 앱 추가 → REST API 키 → `KAKAO_REST_API_KEY`.
+있으면 단지 주소를 건물 단위로 좌표화해 **역 도보시간**을 계산한다(없으면 청년안심주택만 '역 350m 이내' 규정으로 계산).
+
+### 2-4. 프로필·선호
+- `config/profile.yaml`: 소득·자산·혼인일·자녀·무주택·청약통장·거주기간. 항목 설명은 파일 주석 참고.
+- `config/preferences.yaml`: 제외 자치구, 역 도보 분, 최소 전용면적, 방 수, **예산**, 가중치, 경기 인접 시 포함 여부.
+
+## 3. 점검 → 테스트 → 실행
+
+```bash
+python -m rental_agent doctor        # 패키지·출구 IP·각 사이트·LH/카카오 키·디스코드 점검
+python -m rental_agent notify-test   # 디스코드 테스트 메시지
+python -m rental_agent run --print   # 리포트 출력(디스코드 전송 없음)
+python -m rental_agent run --notify  # 리포트 + 디스코드 전송
+```
+
+## 4. 매일 자동 실행
+
+| OS | 등록 |
+|---|---|
+| Windows | `powershell -ExecutionPolicy Bypass -File ops\windows\register_task.ps1 -Time 18:40` |
+| macOS | `bash ops/macos/install_launchd.sh 18 40` |
+| Linux | `ops/linux/crontab.example` 참고해 `crontab -e` |
+
+- 예정 시각에 PC가 꺼져 있으면: Windows는 켜진 뒤 실행(StartWhenAvailable), macOS는 깨어난 뒤 1회 실행.
+- 로그: `logs/agent.log`. 실행이 예외로 실패하면 디스코드로 실패 알림을 보낸다.
+- `NOTIFY_POLICY=changes`로 두면 신규·변경·마감 3일 이내 공고가 있을 때만 전송.
+
+## 5. 업데이트
+
+```bash
+git pull
+pip install -r requirements.txt
+```
+`config/profile.yaml`, `.env`, `data/state.json`(본 공고 기록)은 git이 건드리지 않는다.
+
+## 6. 판정·점수 정의
+
+- 소득 한도 = 기준소득(가구원 수) × (기준% + 2인 가구 가산%p + 출생가산%p) / 100. 맞벌이는 사업별 상향%.
+  기준소득: 2025년도 도시근로자 가구원수별 월평균소득(2026 공고), 통합공공임대만 2026 기준 중위소득.
+- 상태: 적합(PASS) / 경계(WARN: 여유 5% 미만·후순위) / 미확인(입력 누락·규칙 미검증) / 부적합(FAIL). 전체 = 최악값.
+- 점수 = 100·Σwᵢsᵢ/Σwᵢ (자격 .25, 위치 .15, 역 .15, 면적 .10, 방 .10, 비용 .15, 사업 .10).
+- 역 도보 = 직선거리 × 1.3 ÷ 75 m/분 (15분 ⇔ 직선 865 m). 역 좌표: Wikidata(499개 역).
+- 하드 제외: 자격 부적합, 제외 자치구, 신혼부부 대상 아님/분양, 관심 지역 외.
+
+## 7. 규칙 커버리지 (`config/rules.yaml`, 2026-11-07 기준)
+
+| 사업 | 소득(2인 가산 전) | 자산 | 근거 |
+|---|---|---|---|
+| 장기전세Ⅱ 미리내집 | 60㎡↓ 120%(맞벌이 180%), 우선배정 100%(150%), 60㎡↑ 150%(200%) | 6.62억 / 차 4,542만 | SH 안내 요약 + 서울시 규칙 |
+| 장기전세Ⅰ | 60㎡↓ 105%(140%), 60~85㎡ 150%(200%) | 6.62억 | 서울시 규칙 |
+| 행복주택·신혼희망타운 행복 | 100%(120%), 2인 +10%p, 출생 +10/20%p | 3.45억 / 4,542만 | 시행규칙 별표5 + LH 공고 |
+| 국민임대 신혼 우선 | 면적별 50→70 / 70 / 100%, 맞벌이 상향 없음 | 3.45억 | 시행규칙 별표4 |
+| 통합공공임대 | 중위소득 150%(180%), 우선 100% | 3.45억 | 별표5의2 + LH 공고 |
+| 매입Ⅰ·전세Ⅰ·청년안심 공공Ⅰ | 70%(90%), 2인 +10%p | 3.45억 / 4,542만 | 공고 원문 + 매입 지침 |
+| 매입Ⅱ·전세Ⅱ·일반주택형 미리내집·청년안심 공공Ⅱ | 130%(200%), 2인 +10%p | 3.62억(차 합산) | 공고 원문 + 지침 |
+| 신혼부부 수요자맞춤형(SH) | 50%↓(자산 2.45억) / 100% | 구간별 | 강북구 공고 원문(2026-10-26) |
+| 청년안심 민간 특별공급 | 100/110/120% 순위, 일반공급 소득 무관 | 3.45억(특공) | 공고 원문 |
+
+출생가산: 2023-03-28 이후 출생(태아 포함) 자녀 1명 → 자산 3.79억/차 4,996만, 2명+ → 4.13억/5,451만(국민임대형).
+검증: `python -m unittest discover -s tests` — 엔진 산출 한도 10개가 공고·법령 공표 금액과 원 단위 일치.
+
+## 8. 알려진 한계
+
+- LH 원문·API는 해외 IP에서 차단 → 국내 IP 실행 필요. LH API 수집기는 공개 오픈소스 클라이언트들과 필드명을 교차 확인했으나,
+  첫 실행에서 `doctor`·리포트 비고로 실제 응답을 확인해야 함.
+- SH는 사이트가 `curl` 요청을 막지만 이 에이전트의 요청(정직한 User-Agent)은 허용됨. 첨부는 SH 페이지의 자체 다운로드 경로 사용.
+- PDF 표 추출은 레이아웃 휴리스틱. 신청 전 공고문 원문 확인 필수. 자치구는 하드 필터이므로 위치 추정이 불확실하면 '미상'으로 둔다.
+- 투룸 여부는 신혼·신생아 매입임대(지침상 방 2개 이상)만 확정, 나머지는 면적으로 추정.

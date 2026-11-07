@@ -1,0 +1,317 @@
+# 사업별 신혼부부 자격 규칙 (기준일 2026-11-07). 숫자마다 출처 표기.
+# 출처 등급: [원문]=공고문 PDF 직접 확인, [법령]=law.go.kr 원문, [LH공고]=LH 2026 공고 원문(미러),
+#           [SH요약]=SH/서울시 공식 페이지의 검색요약(원문 미대조), [보도]=언론.
+# rules_verified:false → 판정을 '미확인'으로 강등. 공고별 예외는 공고문이 우선.
+meta:
+  as_of: 2026-11-07
+  switch_note: "LH는 2026-03 공고부터 2025년도 소득표·2026 자산기준 적용(2026-02-06 공고까지 구 기준). 공고별로 확인."
+
+# 전년도(2025년도) 도시근로자 가구원수별 가구당 월평균소득 100% (원) — 2026년 공고 적용
+income_base_monthly:
+  1: 3813363
+  2: 5866270
+  3: 8168429
+  4: 8802202
+  5: 9326985
+  per_extra_member: 579278        # (5인 − 3인)/2
+  source: "[원문] 청년안심 공공 2026-2차(2026-07-31) p.33·36, 민간 효창공원앞역(2026-11-03) p.12; [LH공고] 2026-03~ 공고"
+
+# 2026 기준 중위소득 100% (원) — 통합공공임대 전용
+median_income_2026:
+  1: 2564238
+  2: 4199292
+  3: 5359036
+  4: 6494738
+  5: 7556719
+  6: 8555952
+  7: 9515150
+  8: 10474348
+  per_extra_member: 959198
+  source: "[LH공고] 서귀포 대정 통합공공임대(2026-06-15); 보건복지부 고시 제2025-135호"
+
+# 자산 세트: [기본, 2023-03-28 이후 출생자녀 1명, 2명+ 또는 1명+이전 출생 미성년]
+asset_sets_2026:
+  national: {total: [345000000, 379000000, 413000000], car: [45420000, 49960000, 54510000]}   # 국민임대형
+  sixyear: {total: [362000000, 396000000, 431000000], car: null}                             # 6년 분양전환형
+  jeonse_seoul: {total: [662000000, 728000000, 794000000], car: [45420000, 49960000, 54510000]}  # 장기전세·미리내집
+  source: "[원문] 청년안심 공공 2026-2차 p.36–38; [LH공고] 2026-03~; [법령] 공공주택 입주자 보유자산 업무처리기준(고시 2026-293); 장기전세 [SH요약]"
+
+programs:
+  # ---------------------------------------------------------------- 서울시/SH
+  mirinae_apt:
+    name: 장기전세Ⅱ(아파트형 미리내집)
+    marriage_years_max: 7
+    allow_engaged: true
+    engaged_note: "혼인 증명 시점 공고마다 상이(입주 전/6개월) — 공고 확인"
+    no_ownership_years: 5                        # 부부 모두 공고일 전 5년 계속 무주택
+    residence: {seoul_required: true}
+    income:
+      - {name: "우선배정(60㎡이하)", pct: 100, pct_dual: 150, note: "공급량 40% 이내 저소득 우선배정"}
+      - {name: "일반(60㎡이하)", pct: 120, pct_dual: 180}
+      - {name: "일반(60㎡초과)", pct: 150, pct_dual: 200, note: "60㎡ 초과 주택만"}
+    total_assets_max: [662000000, 728000000, 794000000]
+    car_max: [45420000, 49960000, 54510000]
+    scheme: mirinae
+    rent_note: "전세(월세 없음), 인근 시세 80% 이하. 7차~ 보증금 70% 납부·30% 퇴거 시까지 유예(이자 부과)."
+    term_note: "기본 최장 10년, 공고일 이후 출산 시 20년(재계약 시 소득·자산 미적용), 2자녀+ 우선매수청구권"
+    rules_verified: true
+    sources: ["[SH요약] i-sh.co.kr 미리내집 청약자격(S48T6792C6812)", "[법령] 서울시 공공주택 조례 시행규칙 제3조②", "7차(2026-04-24)·8차(2026-08-21) 공고 요약"]
+
+  long_jeonse:
+    name: 장기전세Ⅰ(일반공급)
+    marriage_years_max: 99                       # 신혼 전용 공급 없음 → 무주택세대구성원 일반공급
+    allow_engaged: false
+    residence: {seoul_required: true}
+    birth_bonus_income: true
+    income:
+      - {name: "60㎡이하", pct: 105, pct_dual: 140}
+      - {name: "60~85㎡", pct: 150, pct_dual: 200, note: "60㎡ 초과 주택만"}
+    total_assets_max: [662000000, 728000000, 794000000]
+    car_max: [45420000, 49960000, 54510000]
+    subscription: {required: rank, note: "1순위: 가입 2년·24회, 2순위: 6개월·6회"}
+    scheme: long_jeonse
+    rent_note: "전세, 인근 시세 80% 이하, 최장 20년"
+    rules_verified: true
+    sources: ["[법령] 서울시 공공주택 조례 시행규칙 제3조①·별표2 (2026-06-01)", "제51차(2026-08-31) 보도"]
+
+  happy:
+    name: 행복주택(신혼부부·예비신혼부부)
+    marriage_years_max: 7
+    child_age_alt: 6
+    allow_engaged: true
+    small_household_bonus: {2: 10}
+    birth_bonus_income: true
+    income:
+      - {name: "신혼", pct: 100, pct_dual: 120}
+    total_assets_max: [345000000, 379000000, 413000000]
+    car_max: [45420000, 49960000, 54510000]
+    subscription: {required: by_move_in, note: "입주 전까지 본인/배우자 주택청약종합저축 가입 증명 필수"}
+    scheme: happy_sh
+    rent_note: "시세 60~80%(계층별). SH 2026-1차 평균: 39㎡ 1.14억/43만, 49㎡ 1.36억/52만. 보증금↔월세 50% 상호전환"
+    term_note: "무자녀 10년, 자녀 1명+ 14년"
+    rules_verified: true
+    sources: ["[법령] 공공주택 특별법 시행규칙 별표5 (2026-06-22)", "[LH공고] 행복주택 예비입주자(2026-04-15)", "[SH요약] 행복주택 신혼부부 계층"]
+
+  happy_nhtown:
+    name: 신혼희망타운 행복주택
+    marriage_years_max: 7
+    child_age_alt: 6
+    allow_engaged: true
+    small_household_bonus: {2: 10}
+    birth_bonus_income: true
+    income:
+      - {name: "신혼", pct: 100, pct_dual: 120}
+    total_assets_max: [345000000, 379000000, 413000000]
+    car_max: [45420000, 49960000, 54510000]
+    subscription: {required: by_move_in, note: "입주 전까지 청약통장 가입 증명"}
+    rent_note: "주변 시세 약 80%(LH 구리갈매 사례)"
+    rules_verified: true
+    sources: ["[법령] 시행규칙 제19조⑦ → 별표5 준용"]
+
+  national:
+    name: 국민임대(신혼부부 우선공급)
+    marriage_years_max: 7
+    child_age_alt: 6
+    allow_engaged: true
+    small_household_bonus: {2: 10}
+    birth_bonus_income: true
+    residence: {seoul_required: true}           # SH 공고: 공고일 현재 서울 거주(일부 단지 인근 시 예외)
+    income:
+      - {name: "50㎡미만 선순위", pct: 50}
+      - {name: "60㎡이하", pct: 70, note: "50㎡ 미만 후순위·50~60㎡"}
+      - {name: "60㎡초과", pct: 100, note: "60㎡ 초과 주택만"}
+    total_assets_max: [345000000, 379000000, 413000000]
+    car_max: [45420000, 49960000, 54510000]
+    subscription: {required: rank, min_payments: 6, min_months: 6, note: "50㎡ 이상은 가입 6개월·6회 필수"}
+    scheme: national_nw
+    rent_note: "원가 기준 표준임대료(시세 비율 아님). SH 2026 보증금 3,200만원~, 전용 29~59㎡"
+    term_note: "최장 30년"
+    rules_verified: true
+    sources: ["[법령] 시행규칙 별표4 제2호사목", "[LH공고] 국민임대(2026-03-16)", "SH 국민임대 2026-08-20 보도"]
+
+  # ---------------------------------------------------------------- LH 통합공공
+  integrated:
+    name: 통합공공임대(신혼부부)
+    base: median_income_2026
+    marriage_years_max: 7
+    child_age_alt: 6
+    allow_engaged: true
+    small_household_bonus: {2: 10}
+    birth_bonus_income: true
+    income:
+      - {name: "우선공급(8%)", pct: 100, note: "맞벌이 상향 없음"}
+      - {name: "일반공급", pct: 150, pct_dual: 180}
+    total_assets_max: [345000000, 379000000, 413000000]
+    car_max: [45420000, 49960000, 54510000]
+    rent_note: "임대시세 × 소득구간 계수(0.35~0.90)"
+    term_note: "30년"
+    rules_verified: true
+    sources: ["[법령] 시행규칙 별표5의2", "[LH공고] 서귀포 대정 통합공공(2026-06-15)"]
+
+  # ---------------------------------------------------------------- 매입·전세임대 (SH·LH 공통 지침)
+  buy_nw1:
+    name: 신혼·신생아 매입임대Ⅰ
+    marriage_years_max: 7
+    child_age_alt: 6
+    child_age_alt_status: WARN                   # 6세 이하 자녀 혼인가구 = 4순위
+    allow_engaged: true
+    engaged_note: "입주일 전날까지 혼인신고"
+    small_household_bonus: {1: 20, 2: 10}
+    income:
+      - {name: "Ⅰ(수급/50%이하→시세30%)", pct: 50, note: "SH: 시세 30%"}
+      - {name: "Ⅰ(70%·맞벌이90%)", pct: 70, pct_dual: 90, note: "LH 시세 40% / SH 시세 50%"}
+    total_assets_max: [345000000, 379000000, 413000000]
+    car_max: [45420000, 49960000, 54510000]
+    scheme: buy
+    rent_note: "시세 30~50%. 방 2개 이상·85㎡ 이하 주택(지침 제6조). 최장 20년"
+    rules_verified: true
+    sources: ["[법령] 기존주택등 매입임대주택 업무처리지침(훈령 1983, 2026-08-25)", "[LH공고] 2026-03-31", "[원문] 청년안심 공공 2026-2차(동일 기준)"]
+
+  buy_nw2:
+    name: 신혼·신생아 매입임대Ⅱ
+    marriage_years_max: 7
+    child_age_alt: 6
+    child_age_alt_status: WARN
+    married_any_status: WARN                     # 5순위 일반 혼인가구
+    allow_engaged: true
+    engaged_note: "입주일 전날까지 혼인신고"
+    small_household_bonus: {1: 20, 2: 10}
+    income:
+      - {name: "Ⅱ(80%이하→시세60~70%)", pct: 80}
+      - {name: "Ⅱ(130%·맞벌이200%)", pct: 130, pct_dual: 200}
+    total_assets_max: [362000000, 396000000, 431000000]
+    car_max: null                                # 6년 분양전환형: 자동차는 총자산에 합산(별도 한도 없음)
+    scheme: buy2
+    rent_note: "LH 시세 70~80%(준전세형), SH 시세 60~70%. 최장 10년(자녀 있으면 14년)"
+    rules_verified: true
+    sources: ["[법령] 매입임대 업무처리지침", "[LH공고] 2026-03-31 매입Ⅱ", "[원문] 청년안심 공공 2026-2차 신혼Ⅱ"]
+
+  mirinae_house:
+    name: 일반주택형 미리내집(=SH 신혼·신생아 매입Ⅱ)
+    marriage_years_max: 7
+    child_age_alt: 6
+    child_age_alt_status: WARN
+    married_any_status: WARN
+    allow_engaged: true
+    small_household_bonus: {1: 20, 2: 10}
+    income:
+      - {name: "Ⅱ(80%이하)", pct: 80}
+      - {name: "Ⅱ(130%·맞벌이200%)", pct: 130, pct_dual: 200}
+    total_assets_max: [362000000, 396000000, 431000000]
+    car_max: null
+    scheme: buy2
+    rent_note: "시세 60~70%, 최장 10년(자녀 14년)"
+    rules_verified: true
+    sources: ["[SH요약] 일반주택형 미리내집 2026-08-14", "[법령] 매입임대 업무처리지침"]
+
+  jeonse_nw1:
+    name: 신혼·신생아 전세임대Ⅰ
+    marriage_years_max: 7
+    child_age_alt: 6
+    child_age_alt_status: WARN
+    allow_engaged: true
+    small_household_bonus: {2: 10}
+    income:
+      - {name: "Ⅰ", pct: 70, pct_dual: 90}
+    total_assets_max: [345000000, 379000000, 413000000]
+    car_max: [45420000, 49960000, 54510000]
+    scheme: buy
+    rent_note: "직접 구한 전세집 지원: 수도권 한도 1.45억, 본인부담 5%, 연 1.2~2.2%. 위치 추천 대상 아님"
+    rules_verified: true
+    sources: ["[법령] 기존주택 전세임대 업무처리지침(훈령 1916)", "[LH공고] 2026-03-24 (상시 접수 ~2026-12-31)"]
+
+  jeonse_nw2:
+    name: 신혼·신생아 전세임대Ⅱ
+    marriage_years_max: 7
+    child_age_alt: 6
+    child_age_alt_status: WARN
+    allow_engaged: true
+    small_household_bonus: {2: 10}
+    income:
+      - {name: "Ⅱ", pct: 130, pct_dual: 200}
+    total_assets_max: [362000000, 396000000, 431000000]
+    car_max: null
+    scheme: buy2
+    rent_note: "수도권 한도 2.4억, 본인부담 20%, 연 1.2~2.2%. 위치 추천 대상 아님"
+    rules_verified: true
+    sources: ["[법령] 전세임대 업무처리지침", "[LH공고] 2026-03-24"]
+
+  ddeun:
+    name: 든든전세(전세형 매입임대)
+    marriage_years_max: 99
+    allow_engaged: false
+    income: []                                   # 소득·자산 요건 없음, 무주택세대구성원
+    rent_note: "시세 90% 이하 전세, 최장 8년. 신생아·다자녀 가점"
+    rules_verified: true
+    sources: ["[법령] 매입임대 업무처리지침 제4조②8·제9조의3"]
+
+  youth_safe_public:
+    name: 청년안심주택(공공임대) 신혼부부Ⅰ·Ⅱ
+    marriage_years_max: 7
+    child_age_alt: 6
+    child_age_alt_status: WARN
+    married_any_status: WARN                     # Ⅱ 5순위
+    allow_engaged: true
+    engaged_note: "입주일 전날까지 혼인신고"
+    applicant_age: [19, 39]
+    small_household_bonus: {1: 20, 2: 10}
+    income:
+      - {name: "신혼Ⅰ-A(시세30%)", pct: 50, assets_max: [345000000, 379000000, 413000000], car_max: [45420000, 49960000, 54510000]}
+      - {name: "신혼Ⅰ-B(시세50%)", pct: 70, pct_dual: 90, assets_max: [345000000, 379000000, 413000000], car_max: [45420000, 49960000, 54510000]}
+      - {name: "신혼Ⅱ-C(시세60%)", pct: 80, assets_max: [362000000, 396000000, 431000000], car_max: null}
+      - {name: "신혼Ⅱ-D(시세70%)", pct: 130, pct_dual: 200, assets_max: [362000000, 396000000, 431000000], car_max: null}
+    scheme: youth_public
+    term_note: "신혼Ⅰ 최장 20년, 신혼Ⅱ 무자녀 10년·유자녀 14년"
+    rules_verified: true
+    sources: ["[원문] soco 2026년 2차 청년안심주택(공공임대) 모집공고(2026-07-31) p.17, p.27–38, p.52"]
+
+  youth_safe_private:
+    name: 청년안심주택(민간임대) 신혼부부
+    marriage_years_max: 7
+    allow_engaged: true
+    applicant_age: [19, 39]
+    income:
+      - {name: "특별공급 1순위", pct: 100}
+      - {name: "특별공급 2순위", pct: 110}
+      - {name: "특별공급 3순위", pct: 120}
+      - {name: "일반공급(소득·지역 무관, 추첨)", pct: 100000}
+    total_assets_soft_max: 345000000
+    soft_note: "특별공급 불가, 일반공급(소득·지역요건 없음)은 가능"
+    car_max: 45420000
+    rent_note: "공공지원민간임대: 특별 시세 75~80%, 일반 85~95% 수준. 보증금 비율 선택형"
+    rules_verified: true
+    sources: ["[원문] 효창공원앞역 해링턴플레이스 용산 리버뷰(2026-11-03) p.10–12", "[원문] 화랑대역 에이트플레이스(2026-11-05) p.3", "[법령] 민간임대주택법 시행규칙 별표1"]
+
+  # ---------------------------------------------------------------- 미검증
+  custom_nw:
+    name: 신혼부부 수요자맞춤형(지역수요 맞춤형 매입임대, SH)
+    marriage_years_max: 7
+    child_age_alt: 6                             # 6세 이하 자녀 한부모 포함
+    allow_engaged: true
+    engaged_note: "입주일 전일까지 혼인신고"
+    small_household_bonus: {2: 10}               # 매입임대 지침 제14조의3①: 2인 가구 10%p 가산
+    residence: {seoul_required: true}
+    income:
+      - {name: "소득50%이하(자산 2.45억↓)", pct: 50, assets_max: 245000000}
+      - {name: "소득50%초과~100%", pct: 100, assets_max: null, car_max: null, note: "자산·자동차 기준은 50% 이하 구간만 적용"}
+    total_assets_max: null
+    car_max: null
+    rent_note: "2년, 재계약 9회(최장 20년). 강북구 1~4차: 44~50㎡, 50%↓ 보증금 2,346만/월 30.6만, 50~100% 3,911만/월 50.9만"
+    rules_verified: true
+    sources: ["[원문] SH 강북구 신혼부부(수요자맞춤형)주택 1~4차 잔여세대 공고(2026-10-26) p.2, p.6~8 — 자치구별 공고마다 다를 수 있음"]
+
+  long_safe_nw:
+    name: 장기안심(신혼부부 특별공급·미리내집 연계)
+    marriage_years_max: 7
+    allow_engaged: true
+    income: []
+    rules_verified: false
+    verify_note: "공고문 미확인"
+
+  general_buy:
+    name: 일반/장기미임대 매입임대
+    marriage_years_max: 99
+    allow_engaged: false
+    income: []
+    rules_verified: false
+    verify_note: "공고별 자격 상이(장기미임대는 완화) — 공고문 확인"
