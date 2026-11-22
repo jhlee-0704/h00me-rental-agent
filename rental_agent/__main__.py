@@ -19,7 +19,7 @@ from .pipeline import ROOT, run
 
 
 def _load_yaml(p: Path) -> dict:
-    return yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+    return yaml.safe_load(p.read_text(encoding="utf-8-sig")) or {}   # 메모장 BOM 허용
 
 
 def _configs(a):

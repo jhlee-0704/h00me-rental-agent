@@ -11,7 +11,7 @@ def load_env(path: Path | None = None) -> None:
     p = path or ROOT / ".env"
     if not p.exists():
         return
-    for line in p.read_text(encoding="utf-8").splitlines():
+    for line in p.read_text(encoding="utf-8-sig").splitlines():   # 메모장 BOM 허용
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
