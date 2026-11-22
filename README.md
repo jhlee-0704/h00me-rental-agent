@@ -25,6 +25,19 @@ cp .env.example .env                                  # Windows: copy .env.examp
 cp config/profile.example.yaml config/profile.yaml    # Windows: copy ...
 ```
 
+### conda를 쓰는 경우 (venv 대신)
+
+Miniconda/Anaconda 설치 후 — 윈도우는 **Anaconda Prompt** 또는 `conda init powershell` 후 새 PowerShell에서:
+
+```bash
+conda create -n rental python=3.12 -y
+conda activate rental
+cd h00me-rental-agent
+python -m pip install -r requirements.txt
+```
+이후 모든 명령은 `conda activate rental` 상태에서 실행. 예약 등록(4절)도 **환경을 켠 상태에서** 실행하면
+그 환경의 파이썬 경로가 작업에 기록된다(직접 지정: 윈도우 `-Python <경로>`, 맥 `PYTHON=<경로> bash ...`).
+
 ## 2. 설정
 
 ### 2-1. 디스코드 (둘 중 하나)

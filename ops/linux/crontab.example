@@ -1,2 +1,5 @@
 # crontab -e 에 추가 (경로 수정). 시스템 시간대가 Asia/Seoul 이라고 가정.
+# venv:
 40 18 * * * cd /path/to/h00me-rental-agent && .venv/bin/python -m rental_agent run --notify >> logs/agent.log 2>&1
+# conda (환경을 켠 뒤 `which python` 으로 경로 확인):
+# 40 18 * * * cd /path/to/h00me-rental-agent && /home/me/miniconda3/envs/rental/bin/python -m rental_agent run --notify >> logs/agent.log 2>&1
