@@ -277,3 +277,15 @@ class TestLHTextTable(unittest.TestCase):
         self.assertEqual((a.options[1].deposit, a.options[1].monthly, a.options[1].converted), (180_400_000, 201_660, True))
         self.assertEqual((b.complex_name, b.unit_type, b.exclusive_area_m2), ("강동천호", "36B", 36.33))   # 형·면적 이월
         self.assertEqual(b.options[0].monthly, 451_500)
+
+
+class TestPartialProfile(unittest.TestCase):
+    def test_placeholder_inputs_are_unknown(self):
+        p = Profile(cash_assets=150_000_000, monthly_net_income=5_000_000,
+                    subscription=[{"holder": "applicant", "opened": None, "payments": None}])
+        st, checks = evaluate(p, RULES["programs"]["happy"], RULES, date(2026, 11, 22))
+        by = {c.item: c for c in checks}
+        self.assertEqual(st, "UNKNOWN")
+        self.assertEqual(by["청약통장"].status, "UNKNOWN")
+        self.assertEqual(by["순위·가점(참고)"].status, "UNKNOWN")
+        self.assertIn("입력 부족", by["순위·가점(참고)"].detail)

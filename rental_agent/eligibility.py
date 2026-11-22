@@ -214,6 +214,8 @@ def check_subscription(p: Profile, prog: dict, on: date) -> CheckResult | None:
     if acc is None:
         st = "FAIL" if mode == "must" else "WARN"
         return CheckResult(item="청약통장", status=st, detail="미보유/미입력 — " + rq.get("note", ""))
+    if all(a.payments is None and a.opened is None for a in p.subscription):
+        return CheckResult(item="청약통장", status="UNKNOWN", detail="가입일·납입회차 미입력 — " + rq.get("note", ""))
     months = None if acc.opened is None else (on - acc.opened).days / 30.44
     need_n, need_m = rq.get("min_payments"), rq.get("min_months")
     if (need_n and (acc.payments or 0) < need_n) or (need_m and months is not None and months < need_m):
@@ -255,16 +257,46 @@ def _band(x: float | None, table: list[list[float]]) -> int:
 
 
 def _payments(p: Profile, couple_sum: bool = False) -> int | None:
-    if not p.subscription:
+    vals = [a.payments for a in p.subscription if a.payments is not None]
+    if not vals:
         return None
-    vals = [a.payments or 0 for a in p.subscription]
     return sum(vals) if couple_sum else max(vals)
+
+
+_POINT_INPUTS = {   # 순위·가점 계산에 꼭 필요한 입력
+    "buy": ("marriage_date",), "buy2": ("marriage_date",), "youth_public": ("marriage_date",),
+    "national_nw": ("marriage_date", "seoul_residence_since", "payments"),
+    "mirinae": ("seoul_residence_since", "payments"),
+    "long_jeonse": ("seoul_residence_since", "homeless_since", "applicant.birth_date", "payments"),
+    "happy_sh": ("seoul_residence_since", "payments"),
+}
+_INPUT_KO = {"marriage_date": "혼인신고일", "seoul_residence_since": "서울 전입일", "payments": "청약 납입회차",
+             "homeless_since": "무주택 기산일", "applicant.birth_date": "생년월일"}
+
+
+def _missing_point_inputs(p: Profile, scheme: str) -> list[str]:
+    miss = []
+    for k in _POINT_INPUTS.get(scheme, ()):
+        if k == "marriage_date" and p.marital_status == "engaged":
+            continue
+        if k == "payments":
+            v = _payments(p)
+        elif k == "applicant.birth_date":
+            v = p.applicant.birth_date
+        else:
+            v = getattr(p, k)
+        if v is None:
+            miss.append(_INPUT_KO[k])
+    return miss
 
 
 def rank_and_points(p: Profile, prog: dict, rules: dict, on: date) -> CheckResult | None:
     scheme = prog.get("scheme")
     if not scheme:
         return None
+    miss = _missing_point_inputs(p, scheme)
+    if miss:
+        return CheckResult(item="순위·가점(참고)", status="UNKNOWN", detail="입력 부족: " + ", ".join(miss))
     yc = youngest_age(p, on)
     kids = minor_children(p, on)
     married_y = _years(p.marriage_date, on) if p.marital_status == "married" else 0.0
