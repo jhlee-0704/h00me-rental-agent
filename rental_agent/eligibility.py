@@ -63,6 +63,8 @@ def income_base(rules: dict, n: int, key: str = "income_base_monthly") -> int:
 
 
 def income_total(p: Profile) -> int | None:
+    if p.gross_monthly_income is not None:
+        return p.gross_monthly_income
     a, s = p.applicant.monthly_income, p.spouse.monthly_income
     if a is None or s is None:
         return None
@@ -70,10 +72,28 @@ def income_total(p: Profile) -> int | None:
 
 
 def is_dual(p: Profile) -> bool | None:
+    if p.dual_earner is not None:
+        return p.dual_earner
     a, s = p.applicant.monthly_income, p.spouse.monthly_income
     if a is None or s is None:
         return None
     return a > 0 and s > 0
+
+
+def _asset_limits(rules: dict, spec, default_total=None, default_car=None):
+    """'national' / 'sixyear' / 'jeonse_seoul' → rules.asset_sets_2026 값, 아니면 그대로."""
+    if isinstance(spec, str):
+        st = (rules.get("asset_sets_2026") or {}).get(spec) or {}
+        return st.get("total"), st.get("car")
+    return default_total, default_car
+
+
+def _months_since_open(acc, on: date) -> float | None:
+    if acc is None:
+        return None
+    if acc.opened is not None:
+        return (on - acc.opened).days / 30.44
+    return float(acc.payments) if acc.payments else None    # 가입일 미입력 → 납입회차 ≈ 최소 가입개월
 
 
 def income_ratio(p: Profile, rules: dict, key: str = "income_base_monthly") -> float | None:
@@ -146,7 +166,7 @@ def check_tiers(p: Profile, prog: dict, rules: dict, on: date) -> list[CheckResu
     tot, dual = income_total(p), is_dual(p)
     base = income_base(rules, n, key)
     bonus = (prog.get("small_household_bonus") or {}).get(n, 0) + (10 * lvl if prog.get("birth_bonus_income") else 0)
-    assets_def, car_def = prog.get("total_assets_max"), prog.get("car_max")
+    assets_def, car_def = _asset_limits(rules, prog.get("assets"), prog.get("total_assets_max"), prog.get("car_max"))
     res: list[CheckResult] = []
     if not tiers:
         res.append(CheckResult(item="소득", status="PASS", detail="소득 기준 없음"))
@@ -155,8 +175,12 @@ def check_tiers(p: Profile, prog: dict, rules: dict, on: date) -> list[CheckResu
     for t in tiers:
         pct = (t.get("pct_dual") if (dual and t.get("pct_dual")) else t["pct"]) + bonus
         lim = base * pct / 100
-        a_lim = _pick(t.get("assets_max", assets_def), lvl)
-        c_lim = _pick(t.get("car_max", car_def), lvl)
+        if isinstance(t.get("assets"), str):
+            t_tot, t_car = _asset_limits(rules, t["assets"])
+        else:
+            t_tot, t_car = t.get("assets_max", assets_def), t.get("car_max", car_def)
+        a_lim = _pick(t_tot, lvl)
+        c_lim = _pick(t_car, lvl)
         inc_ok = None if tot is None else tot <= lim
         a_ok = None if (a_lim and p.total_assets is None) else (True if not a_lim else p.total_assets <= a_lim)
         c_ok = None if (c_lim and p.car_value is None) else (True if not c_lim else p.car_value <= c_lim)
@@ -166,7 +190,7 @@ def check_tiers(p: Profile, prog: dict, rules: dict, on: date) -> list[CheckResu
         if inc_ok and a_ok is not False and c_ok is not False:
             if best is None:
                 best = (t, lim, pct, a_lim, c_lim, a_ok, c_ok)
-    head = (f"가구 {n}인{', 맞벌이' if dual else ''}"
+    head = (f"가구 {n}인{', 맞벌이' if dual else (', 맞벌이 여부 미입력→외벌이 기준' if dual is None and tot is not None else '')}"
             + (f", 출생가산 {lvl}단계" if lvl else "")
             + (f", 월 {_fmt(tot)}(기준의 {tot / base * 100:.0f}%)" if tot is not None else ", 소득 미입력"))
     if not tiers:
@@ -216,7 +240,7 @@ def check_subscription(p: Profile, prog: dict, on: date) -> CheckResult | None:
         return CheckResult(item="청약통장", status=st, detail="미보유/미입력 — " + rq.get("note", ""))
     if all(a.payments is None and a.opened is None for a in p.subscription):
         return CheckResult(item="청약통장", status="UNKNOWN", detail="가입일·납입회차 미입력 — " + rq.get("note", ""))
-    months = None if acc.opened is None else (on - acc.opened).days / 30.44
+    months = _months_since_open(acc, on)
     need_n, need_m = rq.get("min_payments"), rq.get("min_months")
     if (need_n and (acc.payments or 0) < need_n) or (need_m and months is not None and months < need_m):
         st = "FAIL" if mode == "must" else "WARN"
@@ -355,7 +379,7 @@ def rank_and_points(p: Profile, prog: dict, rules: dict, on: date) -> CheckResul
         parts = [f"서울거주(부부합산){r}", f"청약(부부합산){s}", f"감점{pen}"]
     elif scheme == "long_jeonse":
         acc = _best_account(p)
-        months = None if (acc is None or acc.opened is None) else (on - acc.opened).days / 30.44
+        months = _months_since_open(acc, on)
         if acc and (acc.payments or 0) >= 24 and (months or 0) >= 24:
             rank = 1
         elif acc and (acc.payments or 0) >= 6 and (months or 0) >= 6:
@@ -379,7 +403,7 @@ def rank_and_points(p: Profile, prog: dict, rules: dict, on: date) -> CheckResul
     elif scheme == "happy_sh":
         r = 3 if (seoul_y or 0) >= 3 else (1 if seoul_y is not None else 0)
         acc = _best_account(p)
-        months = None if (acc is None or acc.opened is None) else (on - acc.opened).days / 30.44
+        months = _months_since_open(acc, on)
         s = 3 if acc and (acc.payments or 0) >= 24 and (months or 0) >= 24 else 1 if acc and (acc.payments or 0) >= 6 else 0
         rank = "우선(2세 미만 자녀)" if (yc is not None and yc < 2) else None
         pts = r + s

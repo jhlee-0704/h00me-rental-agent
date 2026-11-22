@@ -14,7 +14,7 @@ from pathlib import Path
 import yaml
 
 from . import env
-from .models import Preferences, Profile
+from .models import Preferences, Profile, load_profile
 from .pipeline import ROOT, run
 
 
@@ -27,7 +27,7 @@ def _configs(a):
     if not prof_path.exists():
         prof_path = ROOT / "config" / "profile.example.yaml"
         print(f"[warn] {a.profile} 없음 → {prof_path.name} 사용 (자격은 '미확인')", file=sys.stderr)
-    profile, prefs = Profile(**_load_yaml(prof_path)), Preferences(**_load_yaml(Path(a.prefs)))
+    profile, prefs = load_profile(_load_yaml(prof_path)), Preferences(**_load_yaml(Path(a.prefs)))
     prefs.budget.resolve(profile)
     return profile, prefs, _load_yaml(Path(a.rules))
 

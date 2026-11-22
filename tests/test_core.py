@@ -289,3 +289,34 @@ class TestPartialProfile(unittest.TestCase):
         self.assertEqual(by["청약통장"].status, "UNKNOWN")
         self.assertEqual(by["순위·가점(참고)"].status, "UNKNOWN")
         self.assertIn("입력 부족", by["순위·가점(참고)"].detail)
+
+
+class TestProfileLoader(unittest.TestCase):
+    def test_example_template_loads(self):
+        from rental_agent.models import load_profile
+        p = load_profile(yaml.safe_load((ROOT / "config" / "profile.example.yaml").read_text(encoding="utf-8")))
+        self.assertIsNone(p.gross_monthly_income)
+        self.assertEqual(p.ever_owned_home, False)          # last_home_sold: never
+
+    def test_compact_mapping(self):
+        from rental_agent.models import load_profile
+        from rental_agent.eligibility import income_total, is_dual, _months_since_open
+        d = {"household": {"marriage_date": "2023-05-10", "current_district": "성동구"},
+             "income": {"gross_monthly": 5_500_000, "net_monthly": 5_000_000},
+             "assets": {"cash": 150_000_000},
+             "housing": {"homeless": True, "last_home_sold": "never"},
+             "applicant": {"birth_date": "1994-03-01", "seoul_since": "2015-03-01",
+                           "subscription": {"opened": None, "payments": 96}},
+             "spouse": {"birth_date": "1995-05-01"}}
+        p = load_profile(d)
+        self.assertEqual(income_total(p), 5_500_000)
+        self.assertIsNone(is_dual(p))                        # 미입력 → 외벌이 기준으로 판정
+        self.assertEqual(p.total_assets, 150_000_000)        # total 비움 → cash
+        self.assertEqual(p.owns_presale_right, False)
+        self.assertEqual(str(p.homeless_since), "2023-05-10")  # 혼인일 < 만30세(2024-03-01)
+        self.assertEqual(_months_since_open(p.subscription[0], date(2026, 11, 22)), 96.0)
+
+    def test_legacy_flat_still_loads(self):
+        from rental_agent.models import load_profile
+        p = load_profile({"cash_assets": 150_000_000, "monthly_net_income": 5_000_000})
+        self.assertEqual(p.cash_assets, 150_000_000)

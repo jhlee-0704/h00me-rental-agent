@@ -104,6 +104,8 @@ class Profile(BaseModel):
     total_assets: Optional[int] = None        # 부동산+자동차+금융+기타 - 부채(원)
     cash_assets: Optional[int] = None         # 보증금에 쓸 수 있는 현금성 자산(원)
     monthly_net_income: Optional[int] = None  # 부부합산 월 실수령액(원) — 예산 비율 계산용
+    gross_monthly_income: Optional[int] = None  # 부부합산(+세대원) 세전 월소득 — 있으면 개인별 소득보다 우선
+    dual_earner: Optional[bool] = None        # 맞벌이(부부 모두 근로·사업소득) — 있으면 개인별 소득보다 우선
     car_value: Optional[int] = None           # 자동차가액(원), 가장 비싼 1대 기준 아님 → 합산 규정 확인
     subscription: list[SubscriptionAccount] = Field(default_factory=list)
     current_district: Optional[str] = None
@@ -129,7 +131,6 @@ class Budget(BaseModel):
     target_cost_ratio: float = 0.20               # 권장 월 주거비 / 월 실수령
     max_cost_ratio: float = 0.25                  # 상한
     mgmt_fee: int = 150_000                       # 관리비 추정
-    policy_loan_rate: float = 0.033               # 금리표를 못 쓸 때의 기본값(연소득 6천~7.5천, 보증금 1.5억 초과)
     # 신혼 버팀목 기본금리표: [부부합산 연소득 상한, [보증금 ≤0.5억, ≤1억, ≤1.5억, 1.5억 초과]]
     policy_rate_grid: list = Field(default_factory=lambda: [
         [20_000_000, [0.019, 0.020, 0.021, 0.022]],
@@ -147,12 +148,8 @@ class Budget(BaseModel):
     loan_ltv: float = 0.8                         # 보증금 대비 대출 비율 상한
     target_monthly_cost: Optional[int] = None     # 권장 월 주거비
     max_monthly_cost: Optional[int] = None        # 상한 월 주거비
-    # (구 방식, equity 미설정 시) 월 환산비용 = 월세 + 보증금 × opportunity_rate / 12
+    # 자기자금 미입력 시 상대평가용: 월 환산비용 = 월세 + 보증금 × opportunity_rate / 12
     opportunity_rate: float = 0.04
-    max_monthly_equivalent: Optional[int] = None
-    jeonse_max_deposit: Optional[int] = None
-    monthly_max_deposit: Optional[int] = None
-    monthly_max_rent: Optional[int] = None
 
     def policy_rate(self, deposit: int) -> float | None:
         """신혼 버팀목 기본금리. 연소득이 표 상한(7,500만) 초과면 None(대상 아님)."""
@@ -171,8 +168,11 @@ class Budget(BaseModel):
     def resolve(self, profile: "Profile") -> None:
         """Fill equity / monthly cost limits from the (git-ignored) profile when not set explicitly."""
         a, s_ = profile.applicant.monthly_income, profile.spouse.monthly_income
-        if self.policy_income_annual is None and a is not None and s_ is not None:
-            self.policy_income_annual = (a + s_) * 12      # 세전 월소득 × 12
+        if self.policy_income_annual is None:
+            if profile.gross_monthly_income is not None:
+                self.policy_income_annual = profile.gross_monthly_income * 12
+            elif a is not None and s_ is not None:
+                self.policy_income_annual = (a + s_) * 12   # 세전 월소득 × 12
         if self.equity is None and profile.cash_assets is not None:
             self.equity = max(0, profile.cash_assets - self.reserve - self.moving_cost)
         if profile.monthly_net_income:
@@ -181,10 +181,6 @@ class Budget(BaseModel):
             if self.max_monthly_cost is None:
                 self.max_monthly_cost = int(profile.monthly_net_income * self.max_cost_ratio)
 
-
-class Workplace(BaseModel):
-    name: str
-    station: Optional[str] = None
 
 
 class Preferences(BaseModel):
@@ -201,7 +197,6 @@ class Preferences(BaseModel):
     include_private_youth_safe: bool = True   # 청년안심주택 민간임대(공공지원민간임대)
     weights: dict[str, float] = Field(default_factory=dict)
     program_priority: dict[str, float] = Field(default_factory=dict)
-    workplaces: list[Workplace] = Field(default_factory=list)
     deadline_alert_days: int = 7
 
 
@@ -221,3 +216,74 @@ class Evaluation(BaseModel):
     flags: list[str] = Field(default_factory=list)
     best_unit: Optional[Unit] = None
     excluded_reason: Optional[str] = None
+
+
+
+# --------------------------------------------------------------------------- compact profile.yaml loader
+def _years_after(d: date, years: int) -> date:
+    try:
+        return d.replace(year=d.year + years)
+    except ValueError:                      # 2/29
+        return d.replace(year=d.year + years, day=28)
+
+
+def load_profile(d: dict) -> Profile:
+    """config/profile.yaml (묶음 형식) → Profile. 예전 평면 형식도 그대로 받는다.
+
+    묶음: household / income / assets / housing / applicant / spouse / extras.
+    자동 계산: total_assets(없으면 cash), homeless_since(만30세·혼인일 중 빠른 날, 처분 이력 있으면 처분일 이후).
+    """
+    d = dict(d or {})
+    if not any(k in d for k in ("household", "income", "assets", "housing", "extras")):
+        return Profile(**d)                 # legacy flat format
+    hh, inc, ast = d.get("household") or {}, d.get("income") or {}, d.get("assets") or {}
+    hs, ex = d.get("housing") or {}, d.get("extras") or {}
+    ap, sp = d.get("applicant") or {}, d.get("spouse") or {}
+    subs = []
+    for holder, person in (("applicant", ap), ("spouse", sp)):
+        sub = person.get("subscription")
+        if sub:
+            subs.append({"holder": holder, "opened": sub.get("opened"), "payments": sub.get("payments")})
+    homeless = hs.get("homeless")
+    sold = hs.get("last_home_sold")
+    ever = None if sold is None else (str(sold).strip().lower() != "never")
+    out = Profile(
+        applicant=Person(birth_date=ap.get("birth_date")),
+        spouse=Person(birth_date=sp.get("birth_date")),
+        marital_status=hh.get("marital_status", "married"),
+        marriage_date=hh.get("marriage_date"),
+        children_birth_dates=hh.get("children_birth_dates") or [],
+        pregnant=bool(hh.get("pregnant", False)),
+        other_members=int(hh.get("other_members") or 0),
+        current_district=hh.get("current_district"),
+        gross_monthly_income=inc.get("gross_monthly"),
+        monthly_net_income=inc.get("net_monthly"),
+        dual_earner=inc.get("dual_earner"),
+        cash_assets=ast.get("cash"),
+        total_assets=ast.get("total") if ast.get("total") is not None else ast.get("cash"),
+        car_value=ast.get("car_value"),
+        all_members_homeless=homeless,
+        owns_presale_right=(False if homeless else None),
+        ever_owned_home=ever,
+        last_home_disposal_date=(sold if ever else None),
+        past_long_jeonse_contract=hs.get("past_long_jeonse_contract"),
+        seoul_residence_since=ap.get("seoul_since"),
+        spouse_seoul_residence_since=sp.get("seoul_since"),
+        subscription=subs,
+        welfare_status=ex.get("welfare_status", "none"),
+        supports_parent_65=bool(ex.get("supports_parent_65", False)),
+        disability_or_merit=bool(ex.get("disability_or_merit", False)),
+        currently_in_public_rental=bool(ex.get("currently_in_public_rental", False)),
+    )
+    # 무주택기간 기산일(주택공급규칙): 만30세 또는 그 전 혼인신고일, 소유 이력이 있으면 처분일 이후
+    starts = []
+    if out.applicant.birth_date:
+        starts.append(_years_after(out.applicant.birth_date, 30))
+    if out.marriage_date:
+        starts.append(out.marriage_date)
+    if starts:
+        base = min(starts)
+        if out.ever_owned_home and out.last_home_disposal_date:
+            base = max(base, out.last_home_disposal_date)
+        out.homeless_since = base
+    return out

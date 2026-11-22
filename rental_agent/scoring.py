@@ -6,7 +6,7 @@
   s_area     ≥ A_min → 1, linear → 0 at A_min − 10 m²; unknown .5
   s_rooms    known: ≥ R_min → 1 else 0; inferred from area (≥36 → .8, 30–36 → .5, <30 → .1); unknown .5
   s_cost     equity set: cost = rent + loan interest + 관리비 (finance()); 1 at ≤ target, linear → 0 at 1.2·max;
-             infeasible loan → 0. Legacy fallbacks: deposit/rent caps or rent + deposit·r/12.
+             infeasible loan → 0. Without equity: rent + deposit·r/12 → 1 at ≤ 50만, 0 at ≥ 200만.
   s_program  prior from preferences.program_priority
 """
 from __future__ import annotations
@@ -162,16 +162,7 @@ def option_cost_score(o: RentOption, prefs: Preferences) -> float:
             return 0.0
         hi = b.max_monthly_cost or int(b.target_monthly_cost * 1.25)
         return _lin(cost, b.target_monthly_cost, hi * 1.2)      # 권장 이하 1, 상한에서 ≈0.5, 상한×1.2에서 0
-    if b.jeonse_max_deposit and o.monthly <= 50_000:            # 사실상 전세형
-        over = max(0.0, o.deposit / b.jeonse_max_deposit - 1)
-        return _lin(over, 0.0, 0.3)
-    if b.monthly_max_deposit and b.monthly_max_rent:
-        over = max(0.0, o.deposit / b.monthly_max_deposit - 1, o.monthly / b.monthly_max_rent - 1)
-        return _lin(over, 0.0, 0.3)
-    if b.max_monthly_equivalent:
-        c = o.monthly + o.deposit * b.opportunity_rate / 12
-        return _lin(c / b.max_monthly_equivalent - 1, 0.0, 0.3)
-    c = o.monthly + o.deposit * b.opportunity_rate / 12
+    c = o.monthly + o.deposit * b.opportunity_rate / 12          # 자기자금 미입력: 월 환산비용 상대평가
     return _lin(c, 500_000, 2_000_000)
 
 

@@ -20,7 +20,6 @@ budget:                                # 월 주거비 = 월세 + 대출이자 +
   target_cost_ratio: 0.20
   max_cost_ratio: 0.25
   mgmt_fee: 150000                     # 관리비 추정
-  policy_loan_rate: 0.033              # 금리표 미사용 시 기본값
   policy_rate_grid:                    # 신혼 버팀목 기본금리 [부부 연소득 상한, [보증금 ≤0.5억, ≤1억, ≤1.5억, 초과]] (우대: 자녀1 −0.3%p 등)
     - [20000000, [0.019, 0.020, 0.021, 0.022]]
     - [40000000, [0.022, 0.023, 0.024, 0.025]]
@@ -60,4 +59,3 @@ program_priority:
   unknown: 0.30
 
 deadline_alert_days: 7
-workplaces: []             # 예: [{name: 본인 직장, station: 강남역}, {name: 배우자 직장, station: 시청역}]

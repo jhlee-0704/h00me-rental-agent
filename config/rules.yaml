@@ -49,8 +49,7 @@ programs:
       - {name: "우선배정(60㎡이하)", pct: 100, pct_dual: 150, note: "공급량 40% 이내 저소득 우선배정"}
       - {name: "일반(60㎡이하)", pct: 120, pct_dual: 180}
       - {name: "일반(60㎡초과)", pct: 150, pct_dual: 200, note: "60㎡ 초과 주택만"}
-    total_assets_max: [662000000, 728000000, 794000000]
-    car_max: [45420000, 49960000, 54510000]
+    assets: jeonse_seoul                         # 장기전세형 6.62억/차 4,542만
     scheme: mirinae
     rent_note: "전세(월세 없음), 인근 시세 80% 이하. 7차~ 보증금 70% 납부·30% 퇴거 시까지 유예(이자 부과)."
     term_note: "기본 최장 10년, 공고일 이후 출산 시 20년(재계약 시 소득·자산 미적용), 2자녀+ 우선매수청구권"
@@ -66,8 +65,7 @@ programs:
     income:
       - {name: "60㎡이하", pct: 105, pct_dual: 140}
       - {name: "60~85㎡", pct: 150, pct_dual: 200, note: "60㎡ 초과 주택만"}
-    total_assets_max: [662000000, 728000000, 794000000]
-    car_max: [45420000, 49960000, 54510000]
+    assets: jeonse_seoul                         # 장기전세형 6.62억/차 4,542만
     subscription: {required: rank, note: "1순위: 가입 2년·24회, 2순위: 6개월·6회"}
     scheme: long_jeonse
     rent_note: "전세, 인근 시세 80% 이하, 최장 20년"
@@ -84,8 +82,7 @@ programs:
     birth_bonus_income: true
     income:
       - {name: "신혼", pct: 100, pct_dual: 120}
-    total_assets_max: [345000000, 379000000, 413000000]
-    car_max: [45420000, 49960000, 54510000]
+    assets: national                             # 국민임대형 3.45억/차 4,542만 (출생가산 포함, asset_sets_2026)
     subscription: {required: by_move_in, note: "입주 전까지 본인/배우자 주택청약종합저축 가입 증명 필수"}
     scheme: happy_sh
     rent_note: "시세 60~80%(계층별). SH 2026-1차 평균: 39㎡ 1.14억/43만, 49㎡ 1.36억/52만. 보증금↔월세 50% 상호전환"
@@ -103,8 +100,7 @@ programs:
     birth_bonus_income: true
     income:
       - {name: "신혼", pct: 100, pct_dual: 120}
-    total_assets_max: [345000000, 379000000, 413000000]
-    car_max: [45420000, 49960000, 54510000]
+    assets: national                             # 국민임대형 3.45억/차 4,542만 (출생가산 포함, asset_sets_2026)
     subscription: {required: by_move_in, note: "입주 전까지 청약통장 가입 증명"}
     rent_note: "주변 시세 약 80%(LH 구리갈매 사례)"
     rules_verified: true
@@ -123,8 +119,7 @@ programs:
       - {name: "50㎡미만 선순위", pct: 50}
       - {name: "60㎡이하", pct: 70, note: "50㎡ 미만 후순위·50~60㎡"}
       - {name: "60㎡초과", pct: 100, note: "60㎡ 초과 주택만"}
-    total_assets_max: [345000000, 379000000, 413000000]
-    car_max: [45420000, 49960000, 54510000]
+    assets: national                             # 국민임대형 3.45억/차 4,542만 (출생가산 포함, asset_sets_2026)
     subscription: {required: rank, min_payments: 6, min_months: 6, note: "50㎡ 이상은 가입 6개월·6회 필수"}
     scheme: national_nw
     rent_note: "원가 기준 표준임대료(시세 비율 아님). SH 2026 보증금 3,200만원~, 전용 29~59㎡"
@@ -144,8 +139,7 @@ programs:
     income:
       - {name: "우선공급(8%)", pct: 100, note: "맞벌이 상향 없음"}
       - {name: "일반공급", pct: 150, pct_dual: 180}
-    total_assets_max: [345000000, 379000000, 413000000]
-    car_max: [45420000, 49960000, 54510000]
+    assets: national                             # 국민임대형 3.45억/차 4,542만 (출생가산 포함, asset_sets_2026)
     rent_note: "임대시세 × 소득구간 계수(0.35~0.90)"
     term_note: "30년"
     rules_verified: true
@@ -164,8 +158,7 @@ programs:
     income:
       - {name: "Ⅰ(수급/50%이하→시세30%)", pct: 50, note: "SH: 시세 30%"}
       - {name: "Ⅰ(70%·맞벌이90%)", pct: 70, pct_dual: 90, note: "LH 시세 40% / SH 시세 50%"}
-    total_assets_max: [345000000, 379000000, 413000000]
-    car_max: [45420000, 49960000, 54510000]
+    assets: national                             # 국민임대형 3.45억/차 4,542만 (출생가산 포함, asset_sets_2026)
     scheme: buy
     rent_note: "시세 30~50%. 방 2개 이상·85㎡ 이하 주택(지침 제6조). 최장 20년"
     rules_verified: true
@@ -184,8 +177,7 @@ programs:
     income:
       - {name: "Ⅱ(80%이하→시세60~70%)", pct: 80}
       - {name: "Ⅱ(130%·맞벌이200%)", pct: 130, pct_dual: 200}
-    total_assets_max: [362000000, 396000000, 431000000]
-    car_max: null                                # 6년 분양전환형: 자동차는 총자산에 합산(별도 한도 없음)
+    assets: sixyear                              # 6년 분양전환형 3.62억, 자동차는 총자산에 합산
     scheme: buy2
     rent_note: "LH 시세 70~80%(준전세형), SH 시세 60~70%. 최장 10년(자녀 있으면 14년)"
     rules_verified: true
@@ -203,8 +195,7 @@ programs:
     income:
       - {name: "Ⅱ(80%이하)", pct: 80}
       - {name: "Ⅱ(130%·맞벌이200%)", pct: 130, pct_dual: 200}
-    total_assets_max: [362000000, 396000000, 431000000]
-    car_max: null
+    assets: sixyear
     scheme: buy2
     rent_note: "시세 60~70%, 최장 10년(자녀 14년)"
     rules_verified: true
@@ -219,8 +210,7 @@ programs:
     small_household_bonus: {2: 10}
     income:
       - {name: "Ⅰ", pct: 70, pct_dual: 90}
-    total_assets_max: [345000000, 379000000, 413000000]
-    car_max: [45420000, 49960000, 54510000]
+    assets: national                             # 국민임대형 3.45억/차 4,542만 (출생가산 포함, asset_sets_2026)
     scheme: buy
     rent_note: "직접 구한 전세집 지원: 수도권 한도 1.45억, 본인부담 5%, 연 1.2~2.2%. 위치 추천 대상 아님"
     rules_verified: true
@@ -235,8 +225,7 @@ programs:
     small_household_bonus: {2: 10}
     income:
       - {name: "Ⅱ", pct: 130, pct_dual: 200}
-    total_assets_max: [362000000, 396000000, 431000000]
-    car_max: null
+    assets: sixyear
     scheme: buy2
     rent_note: "수도권 한도 2.4억, 본인부담 20%, 연 1.2~2.2%. 위치 추천 대상 아님"
     rules_verified: true
@@ -263,10 +252,10 @@ programs:
     applicant_age: [19, 39]
     small_household_bonus: {1: 20, 2: 10}
     income:
-      - {name: "신혼Ⅰ-A(시세30%)", pct: 50, assets_max: [345000000, 379000000, 413000000], car_max: [45420000, 49960000, 54510000]}
-      - {name: "신혼Ⅰ-B(시세50%)", pct: 70, pct_dual: 90, assets_max: [345000000, 379000000, 413000000], car_max: [45420000, 49960000, 54510000]}
-      - {name: "신혼Ⅱ-C(시세60%)", pct: 80, assets_max: [362000000, 396000000, 431000000], car_max: null}
-      - {name: "신혼Ⅱ-D(시세70%)", pct: 130, pct_dual: 200, assets_max: [362000000, 396000000, 431000000], car_max: null}
+      - {name: "신혼Ⅰ-A(시세30%)", pct: 50, assets: national}
+      - {name: "신혼Ⅰ-B(시세50%)", pct: 70, pct_dual: 90, assets: national}
+      - {name: "신혼Ⅱ-C(시세60%)", pct: 80, assets: sixyear}
+      - {name: "신혼Ⅱ-D(시세70%)", pct: 130, pct_dual: 200, assets: sixyear}
     scheme: youth_public
     term_note: "신혼Ⅰ 최장 20년, 신혼Ⅱ 무자녀 10년·유자녀 14년"
     rules_verified: true
