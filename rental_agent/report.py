@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections import Counter
 
-from .eligibility import household_size, income_base, income_ratio, income_total, is_dual
+from .eligibility import household_size, income_base, income_ratio, income_total, is_dual, person_inputs
 from .models import Evaluation, Notice, Profile, RentOption, Unit
 from .scoring import option_cost_score
 
@@ -17,6 +17,43 @@ PROGRAM_KO = {
     "general_buy": "일반/장기미임대 매입임대", "unknown": "미분류",
 }
 MARK = {"PASS": "적합", "WARN": "경계", "UNKNOWN": "미확인", "FAIL": "부적합"}
+
+
+def role_label(e: Evaluation, profile: Profile | None = None) -> str:
+    """신청 명의 짧은 표시: 나 / 배우자 / 무관."""
+    me = (profile.applicant.name if profile else None) or "나"
+    sp = (profile.spouse.name if profile else None) or "배우자"
+    return {"me": me, "spouse": sp, "either": "무관"}.get(e.applicant_role or "", "-")
+
+
+def role_reason(e: Evaluation) -> str:
+    """role_note에서 근거 부분('결론 — 근거')."""
+    note = e.role_note or ""
+    return note.split(" — ", 1)[1] if " — " in note else note
+
+
+def role_text(e: Evaluation) -> str:
+    """'**결론** — 근거' (예: **배우자 명의로만 자격 충족** — 연령: …)."""
+    head, _, why = (e.role_note or "").partition(" — ")
+    return f"**{head}**" + (f" — {why}" if why else "")
+
+
+def role_summary(items: list, profile: Profile) -> list[str]:
+    """사업(맞춤형은 자치구까지)별 신청 명의 요약 표."""
+    by: dict[tuple[str, str, str], list] = {}
+    for n, e in items:
+        if e.excluded_reason or not e.applicant_role:
+            continue
+        prog = PROGRAM_KO.get(n.program, n.program) + (f"({n.district})" if n.program == "custom_nw" and n.district else "")
+        by.setdefault((prog, role_label(e, profile), role_reason(e)), []).append(n)
+    if not by:
+        return ["판정 대상 공고 없음."]
+    order = {"나": 0, "배우자": 0, "무관": 2}
+    rows = sorted(by.items(), key=lambda kv: (order.get(kv[0][1], 1), kv[0][0]))
+    out = ["| 사업 | 신청 명의 | 근거 | 공고 |", "|---|---|---|---|"]
+    for (prog, lab, why), ns in rows:
+        out.append(f"| {prog} | **{lab}** | {why or '-'} | {len(ns)}건 |")
+    return out
 
 
 def won(v: int | float | None) -> str:
@@ -81,20 +118,23 @@ def _cell(u: Unit | None, prefs) -> str:
     return f"{won(o.deposit)} / 월 {won(o.monthly)}{conv} → {burden_text(o, prefs, short=True)}"
 
 
-def _row(n: Notice, e: Evaluation, prefs) -> str:
+def _row(n: Notice, e: Evaluation, prefs, profile: Profile | None = None) -> str:
     u = e.best_unit
     d = (u.district if u and u.district else None) or n.district or ("서울 전역" if n.citywide else "?")
     walk = f"{u.nearest_station or ''} {u.walk_min_est:.0f}분" if u and u.walk_min_est is not None else "-"
     area = f"{u.exclusive_area_m2:g}㎡" if u and u.exclusive_area_m2 else "-"
     dl = str(n.deadline) if n.deadline else (n.status or "-")
     return (f"| {e.fit_score:.0f} | {PROGRAM_KO.get(n.program, n.program)} | [{n.title[:38]}]({n.url}) | {d} | "
-            f"{walk} | {area} | {_cell(u, prefs)} | {MARK[e.eligibility]} | {dl} |")
+            f"{walk} | {area} | {_cell(u, prefs)} | {MARK[e.eligibility]} | {role_label(e, profile)} | {dl} |")
 
 
-def _detail(n: Notice, e: Evaluation, prefs) -> list[str]:
+def _detail(n: Notice, e: Evaluation, prefs, profile: Profile | None = None) -> list[str]:
     L = [f"#### {n.title}", f"- 링크: {n.url}", f"- 사업: {PROGRAM_KO.get(n.program, n.program)} · 운영 {n.operator}"
          f" · 게시 {n.posted} · 마감/신청 {n.deadline or '-'} · 상태 {n.status or '-'}"]
-    L.append(f"- 자격 판정: **{MARK[e.eligibility]}** — " + "; ".join(f"{c.item} {MARK[c.status]}({c.detail})" for c in e.checks))
+    if e.role_note:
+        L.append(f"- 신청자 추천: {role_text(e)}")
+    by = f" ({role_label(e, profile)} 명의 기준)" if e.applicant_role in ("me", "spouse") else ""
+    L.append(f"- 자격 판정{by}: **{MARK[e.eligibility]}** — " + "; ".join(f"{c.item} {MARK[c.status]}({c.detail})" for c in e.checks))
     if n.units:
         ok = [u for u in n.units
               if (u.district or n.district) not in prefs.excluded_districts
@@ -160,6 +200,9 @@ def render(res: dict, profile: Profile, prefs, rules: dict) -> str:
                  f"{' · 맞벌이' if is_dual(profile) else ''}")
     else:
         L.append("- 프로필 소득 미입력 → 자격은 '미확인'으로 표시 (config/profile.yaml 작성 필요)")
+    me, sp = profile.applicant.name or "나", profile.spouse.name or "배우자"
+    L.append(f"- 개인 항목 입력: {me} [{', '.join(person_inputs(profile, 'applicant')) or '미입력'}]"
+             f" · {sp} [{', '.join(person_inputs(profile, 'spouse')) or '미입력'}]")
     L.append("")
 
     items = sorted(((notices[u], e) for u, e in evals.items()), key=lambda t: -t[1].fit_score)
@@ -168,43 +211,50 @@ def render(res: dict, profile: Profile, prefs, rules: dict) -> str:
     other = [(n, e) for n, e in items if not e.excluded_reason and (n, e) not in rec and (n, e) not in city]
     excl = [(n, e) for n, e in items if e.excluded_reason]
 
-    head = "| 점수 | 사업 | 공고 | 자치구 | 역·도보(추정) | 전용 | 보증금/월세(월세 최소화) → 월 부담(월세+대출 납입) | 자격 | 마감/상태 |\n|---|---|---|---|---|---|---|---|---|"
-    L += ["## 1. 추천 (진행중 · 조건 부합도순)", ""]
+    head = ("| 점수 | 사업 | 공고 | 자치구 | 역·도보(추정) | 전용 | 보증금/월세(월세 최소화) → 월 부담(월세+대출 납입) | 자격 | 신청 명의 | 마감/상태 |\n"
+            "|---|---|---|---|---|---|---|---|---|---|")
+    L += ["## 1. 누구 명의로 신청할까 (나 vs 배우자)", "",
+          f"{me}·{sp}를 각각 신청자로 놓고 자격 → 순위 → 가점 → 동점 처리 순으로 비교한 결과. "
+          "연령·본인 명의 청약통장·서울/자치구 거주기간·무주택 기산일(만 30세)은 **신청자 본인** 기준, "
+          "소득·자산·무주택 여부는 세대 기준이라 같다. 미리내집 청약 회차만 부부 합산.", ""]
+    L += role_summary(rec + city + other, profile) + [""]
+    L += ["## 2. 추천 (진행중 · 조건 부합도순)", ""]
     if rec:
-        L += [head] + [_row(n, e, prefs) for n, e in rec] + [""]
+        L += [head] + [_row(n, e, prefs, profile) for n, e in rec] + [""]
         for n, e in rec:
-            L += _detail(n, e, prefs) + [""]
+            L += _detail(n, e, prefs, profile) + [""]
     else:
         L += ["오늘 기준 추천 임계(55점) 이상 공고 없음.", ""]
 
-    L += ["## 2. 세대 목록 미확보 공고 — 원문 확인 필요", "",
+    L += ["## 3. 세대 목록 미확보 공고 — 원문 확인 필요", "",
           ("LH 원문·API가 차단된 환경: LH 공고는 세대 정보를 읽지 못함. 자격·사업 유형만 판정."
            if res.get("mode") != "kr" else
            "첨부에서 세대 표를 추출하지 못한 공고(LH API 키 미설정·첨부 형식 미지원·다운로드 실패). 비고의 진단 메시지 참고."), ""]
     if city:
-        L += [head] + [_row(n, e, prefs) for n, e in city] + [""]
+        L += [head] + [_row(n, e, prefs, profile) for n, e in city] + [""]
         for n, e in city:
-            L += _detail(n, e, prefs) + [""]
+            L += _detail(n, e, prefs, profile) + [""]
     else:
         L += ["해당 없음.", ""]
 
-    L += ["## 3. 참고 (조건 일부 벗어남 · 유동 범위)", ""]
+    L += ["## 4. 참고 (조건 일부 벗어남 · 유동 범위)", ""]
     if other:
-        L += [head] + [_row(n, e, prefs) for n, e in other] + [""]
+        L += [head] + [_row(n, e, prefs, profile) for n, e in other] + [""]
     else:
         L += ["해당 없음.", ""]
 
-    L += ["## 4. 다음 공고 예상 (게시 이력 기반, 참고용)", ""]
+    L += ["## 5. 다음 공고 예상 (게시 이력 기반, 참고용)", ""]
     L += cadence(res.get("state") or {}, today)
     L += [""]
 
-    L += ["## 5. 제외 요약", ""]
+    L += ["## 6. 제외 요약", ""]
     c = Counter(e.excluded_reason.split(":")[0] for _, e in excl)
     L += [f"- {k}: {v}건" for k, v in c.most_common()] or ["- 없음"]
     for n, e in excl[:15]:
         L.append(f"  - {n.title[:50]} → {e.excluded_reason}")
-    L += ["", "## 6. 한계", "",
+    L += ["", "## 7. 한계", "",
           "- 역 도보시간 = 직선거리 × 1.3 ÷ 75 m/분 (역 좌표: Wikidata 중심점). 청년안심주택은 역 350 m 이내 규정으로 처리.",
           "- PDF 표 자동추출 결과는 오차 가능 → 신청 전 공고문 원문 확인.",
-          "- 자격 기준값은 config/rules.yaml (출처·기준일 명시). 공고별 예외 조항은 반영 못 할 수 있음."]
+          "- 자격 기준값은 config/rules.yaml (출처·기준일 명시). 공고별 예외 조항은 반영 못 할 수 있음.",
+          "- 신청 명의 비교는 공고 원문으로 확인한 개인 기준(연령·본인 통장·거주기간)만 반영. 세대주 요건·서류 명의는 공고별로 확인."]
     return "\n".join(L)

@@ -1,6 +1,10 @@
 # 신청자 프로필 — config/profile.yaml 로 복사해 작성 (개인정보: git 제외)
 # 금액: 원. 날짜: YYYY-MM-DD. 모르면 null → 그 항목만 '미확인'.
-# 자동 계산: 총자산(비우면 현금으로 간주), 무주택 기산일(만30세·혼인일·처분일), 청약 가입기간(가입일 없으면 납입회차로 추정)
+# 자동 계산: 총자산(비우면 현금으로 간주), 무주택 기산일(신청자 만30세·혼인일·처분일), 청약 가입기간(가입일 없으면 납입회차로 추정)
+#
+# 세대 공통(household·income·assets·housing·extras): 소득·자산·무주택은 세대 합산이라 누가 신청해도 같다.
+# 개인별(me·spouse): 연령, 본인 명의 청약통장, 서울·자치구 거주기간은 '신청자 본인' 값만 인정되는 사업이 많다.
+#   → 에이전트가 나·배우자를 각각 신청자로 판정해 공고마다 유리한 명의를 리포트에 적는다.
 
 household:
   marital_status: married        # married | engaged(예비신혼)
@@ -8,12 +12,12 @@ household:
   children_birth_dates: []       # 자녀 생년월일 — 2023-03-28 이후 출생은 소득·자산 기준 상향
   pregnant: false                # 태아도 자녀·가구원으로 인정
   other_members: 0               # 부부·자녀 외 같은 등본 세대원 수
-  current_district: null         # 현 거주 자치구(예: 성동구)
+  current_district: null         # 현 거주 자치구(예: 성동구) — 자치구 공고 1순위 판정
 
 income:                          # 부부합산(+같은 세대원), 월 기준
   gross_monthly: null            # 세전 — 소득 자격, 버팀목 금리 구간
   net_monthly: null              # 실수령 — 예산(권장 20%·상한 25%)
-  dual_earner: null              # 맞벌이(부부 모두 근로·사업소득) 여부 — 비우면 외벌이 기준(보수적)
+  dual_earner: null              # 맞벌이(부부 모두 근로·사업소득)면 true — 비우면 외벌이 기준(보수적)
 
 assets:
   cash: null                     # 보증금에 쓸 현금 — 자기자금 = 현금 − 비상금 2,000만 − 이사비 500만
@@ -22,18 +26,22 @@ assets:
 
 housing:
   homeless: null                 # 세대 전원 무주택(분양권·입주권 없음 포함)이면 true
-  last_home_sold: never          # 주택 소유 이력 없으면 never, 있으면 마지막 처분일(미리내집 5년 무주택 판정)
+  last_home_sold: never          # 부부 모두 주택 소유 이력 없으면 never, 있으면 마지막 처분일(미리내집 5년 무주택)
   past_long_jeonse_contract: null  # 과거 장기전세 계약일(있으면 감점)
 
-applicant:                       # 신청자 개인 항목
-  birth_date: null               # 청년안심주택 19~39세, 무주택 기산(만30세)
-  seoul_since: null              # 서울 연속 거주 시작(최종 전입일) — 가점
-  subscription: {opened: null, payments: null}   # 주택청약종합저축 가입일·납입 인정 회차 (없으면 null)
+me:                              # 나 — 개인별 항목
+  name: 나                       # 리포트 표시 이름
+  birth_date: null               # 청년안심주택 신청자 19~39세, 무주택 기산(만30세), 장기전세·맞춤형 연령 가점
+  seoul_since: null              # 서울 연속 거주 시작(최종 전입일) — 거주기간 가점
+  district_since: null           # 현 자치구 연속 거주 시작 — 자치구 맞춤형 공고 가점·동점 처리
+  subscription: {opened: null, payments: null}   # 본인 명의 주택청약종합저축 가입일·납입 인정 회차. 통장 없으면 subscription: null
 
-spouse:
+spouse:                          # 배우자(예비 배우자) — 같은 항목
+  name: 배우자
   birth_date: null
-  seoul_since: null              # 미리내집은 부부 거주기간 합산
-  subscription: null             # 배우자 통장 있으면 {opened: ..., payments: ...}
+  seoul_since: null
+  district_since: null
+  subscription: null             # 배우자 명의 통장 있으면 {opened: ..., payments: ...}
 
 extras:                          # 해당 시만 변경
   welfare_status: none           # none | 수급 | 차상위

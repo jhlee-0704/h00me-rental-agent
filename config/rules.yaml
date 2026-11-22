@@ -83,8 +83,9 @@ programs:
     income:
       - {name: "신혼", pct: 100, pct_dual: 120}
     assets: national                             # 국민임대형 3.45억/차 4,542만 (출생가산 포함, asset_sets_2026)
-    subscription: {required: by_move_in, note: "입주 전까지 본인/배우자 주택청약종합저축 가입 증명 필수"}
-    scheme: happy_sh
+    subscription: {required: by_move_in, who: either, note: "입주 전까지 본인 또는 배우자 중 1인 주택청약종합저축 가입(LH 행복주택 2026-11-19 공고 p.11)"}
+    scheme: happy_sh                             # 우선공급 배점: 신청자 본인 통장·거주지 기준(SH 원문)
+    scheme_by_operator: {LH: null}               # [원문] LH 행복주택(2026-11-19) p.12~14: 1순위(서울·연접 거주) 내 추첨, 배점 없음
     rent_note: "시세 60~80%(계층별). SH 2026-1차 평균: 39㎡ 1.14억/43만, 49㎡ 1.36억/52만. 보증금↔월세 50% 상호전환"
     term_note: "무자녀 10년, 자녀 1명+ 14년"
     rules_verified: true
@@ -101,7 +102,7 @@ programs:
     income:
       - {name: "신혼", pct: 100, pct_dual: 120}
     assets: national                             # 국민임대형 3.45억/차 4,542만 (출생가산 포함, asset_sets_2026)
-    subscription: {required: by_move_in, note: "입주 전까지 청약통장 가입 증명"}
+    subscription: {required: by_move_in, who: either, note: "입주 전까지 본인 또는 배우자 청약통장 가입 증명(행복주택 준용)"}
     rent_note: "주변 시세 약 80%(LH 구리갈매 사례)"
     rules_verified: true
     sources: ["[법령] 시행규칙 제19조⑦ → 별표5 준용"]
@@ -249,7 +250,7 @@ programs:
     married_any_status: WARN                     # Ⅱ 5순위
     allow_engaged: true
     engaged_note: "입주일 전날까지 혼인신고"
-    applicant_age: [19, 39]
+    applicant_age: [19, 39]                      # 신청자 본인 나이(원문: "19세 이상 39세 이하 … 신청자만 해당")
     small_household_bonus: {1: 20, 2: 10}
     income:
       - {name: "신혼Ⅰ-A(시세30%)", pct: 50, assets: national}
@@ -265,7 +266,7 @@ programs:
     name: 청년안심주택(민간임대) 신혼부부
     marriage_years_max: 7
     allow_engaged: true
-    applicant_age: [19, 39]
+    applicant_age: [19, 39]                      # 신청자 본인 나이
     income:
       - {name: "특별공급 1순위", pct: 100}
       - {name: "특별공급 2순위", pct: 110}
@@ -293,6 +294,7 @@ programs:
       - {name: "소득50%초과~100%", pct: 100, assets_max: null, car_max: null, note: "자산·자동차 기준은 50% 이하 구간만 적용"}
     total_assets_max: null
     car_max: null
+    scheme: custom_local                         # 1순위 해당 구민·배점(신청자 구 거주·연령·수급·자녀·장애) — 강북구 원문 p.9
     rent_note: "2년, 재계약 9회(최장 20년). 강북구 1~4차: 44~50㎡, 50%↓ 보증금 2,346만/월 30.6만, 50~100% 3,911만/월 50.9만"
     rules_verified: true
     sources: ["[원문] SH 강북구 신혼부부(수요자맞춤형)주택 1~4차 잔여세대 공고(2026-10-26) p.2, p.6~8 — 자치구별 공고마다 다를 수 있음"]

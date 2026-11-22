@@ -7,7 +7,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from .classify import classify
-from .eligibility import evaluate
+from .eligibility import evaluate_roles
 from .extract import conversion_rule, extract_units
 from .geo import districts_in_text, geocode
 from .http import Http, SourceUnavailable
@@ -197,15 +197,26 @@ def apply_conversion(n: Notice, prog: dict | None, prefs: Preferences) -> None:
         u.options += [c for c in (convert_option(o, ratio, rate, prefs) for o in list(u.options)) if c]
 
 
-def evaluate_notice(n: Notice, profile: Profile, prefs: Preferences, rules: dict, today: date) -> Evaluation:
+def program_for(n: Notice, rules: dict) -> dict | None:
+    """사업 규칙 + 운영기관별 차이(scheme_by_operator: 예) LH 행복주택은 배점 없이 추첨)."""
     prog = (rules.get("programs") or {}).get(n.program or "", None)
+    if prog:
+        for op, sch in (prog.get("scheme_by_operator") or {}).items():
+            if (n.operator or "").startswith(op):
+                return {**prog, "scheme": sch}
+    return prog
+
+
+def evaluate_notice(n: Notice, profile: Profile, prefs: Preferences, rules: dict, today: date) -> Evaluation:
+    prog = program_for(n, rules)
     apply_conversion(n, prog, prefs)
     flags: list[str] = []
+    role = role_note = None
     if prog is None:
         elig, checks = "UNKNOWN", []
         flags.append("사업 유형 규칙 미등록")
-    else:
-        elig, checks = evaluate(profile, prog, rules, n.posted or today)
+    else:   # 나·배우자 각각 신청자로 판정 → 유리한 명의의 결과 사용
+        elig, checks, role, role_note = evaluate_roles(profile, prog, rules, n.posted or today, district=n.district)
     excluded = None
     if n.program in ("not_newlywed", "exclude_sale"):
         excluded = "신혼부부 대상 아님/분양"
@@ -254,7 +265,7 @@ def evaluate_notice(n: Notice, profile: Profile, prefs: Preferences, rules: dict
     if u and u.exclusive_area_m2 and u.exclusive_area_m2 < prefs.min_area_m2:
         flags.append(f"전용 {u.exclusive_area_m2}㎡ < {prefs.min_area_m2}㎡")
     return Evaluation(uid=n.uid, eligibility=elig, checks=checks, fit_score=sc, components=comp,
-                      flags=flags, best_unit=u, excluded_reason=excluded)
+                      flags=flags, best_unit=u, excluded_reason=excluded, applicant_role=role, role_note=role_note)
 
 
 def run(profile: Profile, prefs: Preferences, rules: dict, today: date | None = None,

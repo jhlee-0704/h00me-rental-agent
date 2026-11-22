@@ -73,6 +73,7 @@ class Notice(BaseModel):
 
 # --------------------------------------------------------------------------- profile (inputs)
 class Person(BaseModel):
+    name: Optional[str] = None                # 리포트 표시용(예: 나, 배우자)
     birth_date: Optional[date] = None
     monthly_income: Optional[int] = None      # 세전 월평균소득(원). 연소득/12
     employed: Optional[bool] = None           # 소득 활동 여부 (맞벌이 판정)
@@ -111,7 +112,8 @@ class Profile(BaseModel):
     current_district: Optional[str] = None
     seoul_residence_since: Optional[date] = None          # 신청자 서울 최종 전입일(연속)
     spouse_seoul_residence_since: Optional[date] = None   # 배우자 (미리내집: 부부 합산)
-    district_residence_since: Optional[date] = None
+    district_residence_since: Optional[date] = None        # 신청자 현 자치구 연속 거주 시작
+    spouse_district_residence_since: Optional[date] = None
     welfare_status: Literal["none", "수급", "차상위"] = "none"
     supports_parent_65: bool = False
     currently_in_public_rental: bool = False
@@ -216,6 +218,8 @@ class Evaluation(BaseModel):
     flags: list[str] = Field(default_factory=list)
     best_unit: Optional[Unit] = None
     excluded_reason: Optional[str] = None
+    applicant_role: Optional[str] = None      # "me" | "spouse" | "either"
+    role_note: Optional[str] = None           # 누구 명의로 신청하면 유리한지와 근거
 
 
 
@@ -230,7 +234,8 @@ def _years_after(d: date, years: int) -> date:
 def load_profile(d: dict) -> Profile:
     """config/profile.yaml (묶음 형식) → Profile. 예전 평면 형식도 그대로 받는다.
 
-    묶음: household / income / assets / housing / applicant / spouse / extras.
+    묶음: household / income / assets / housing / me(=applicant, 기본 신청자) / spouse / extras.
+    개인별(me·spouse): name, birth_date, seoul_since, district_since, subscription{opened, payments}.
     자동 계산: total_assets(없으면 cash), homeless_since(만30세·혼인일 중 빠른 날, 처분 이력 있으면 처분일 이후).
     """
     d = dict(d or {})
@@ -238,7 +243,7 @@ def load_profile(d: dict) -> Profile:
         return Profile(**d)                 # legacy flat format
     hh, inc, ast = d.get("household") or {}, d.get("income") or {}, d.get("assets") or {}
     hs, ex = d.get("housing") or {}, d.get("extras") or {}
-    ap, sp = d.get("applicant") or {}, d.get("spouse") or {}
+    ap, sp = d.get("me") or d.get("applicant") or {}, d.get("spouse") or {}
     subs = []
     for holder, person in (("applicant", ap), ("spouse", sp)):
         sub = person.get("subscription")
@@ -248,8 +253,8 @@ def load_profile(d: dict) -> Profile:
     sold = hs.get("last_home_sold")
     ever = None if sold is None else (str(sold).strip().lower() != "never")
     out = Profile(
-        applicant=Person(birth_date=ap.get("birth_date")),
-        spouse=Person(birth_date=sp.get("birth_date")),
+        applicant=Person(name=ap.get("name") or "나", birth_date=ap.get("birth_date")),
+        spouse=Person(name=sp.get("name") or "배우자", birth_date=sp.get("birth_date")),
         marital_status=hh.get("marital_status", "married"),
         marriage_date=hh.get("marriage_date"),
         children_birth_dates=hh.get("children_birth_dates") or [],
@@ -269,21 +274,41 @@ def load_profile(d: dict) -> Profile:
         past_long_jeonse_contract=hs.get("past_long_jeonse_contract"),
         seoul_residence_since=ap.get("seoul_since"),
         spouse_seoul_residence_since=sp.get("seoul_since"),
+        district_residence_since=ap.get("district_since"),
+        spouse_district_residence_since=sp.get("district_since"),
         subscription=subs,
         welfare_status=ex.get("welfare_status", "none"),
         supports_parent_65=bool(ex.get("supports_parent_65", False)),
         disability_or_merit=bool(ex.get("disability_or_merit", False)),
         currently_in_public_rental=bool(ex.get("currently_in_public_rental", False)),
     )
-    # 무주택기간 기산일(주택공급규칙): 만30세 또는 그 전 혼인신고일, 소유 이력이 있으면 처분일 이후
-    starts = []
-    if out.applicant.birth_date:
-        starts.append(_years_after(out.applicant.birth_date, 30))
-    if out.marriage_date:
-        starts.append(out.marriage_date)
-    if starts:
-        base = min(starts)
-        if out.ever_owned_home and out.last_home_disposal_date:
-            base = max(base, out.last_home_disposal_date)
-        out.homeless_since = base
+    out.homeless_since = derive_homeless_since(out)
     return out
+
+
+def derive_homeless_since(p: Profile) -> Optional[date]:
+    """무주택기간 기산일(주택공급규칙 별표1): 신청자 만30세 또는 그 전 혼인신고일, 소유 이력이 있으면 처분일 이후."""
+    starts = []
+    if p.applicant.birth_date:
+        starts.append(_years_after(p.applicant.birth_date, 30))
+    if p.marriage_date:
+        starts.append(p.marriage_date)
+    if not starts:
+        return p.homeless_since
+    base = min(starts)
+    if p.ever_owned_home and p.last_home_disposal_date:
+        base = max(base, p.last_home_disposal_date)
+    return base
+
+
+def swap_roles(p: Profile) -> Profile:
+    """배우자를 신청자로 바꾼 사본(개인별 항목: 생년월일·서울/자치구 거주·청약통장)."""
+    q = p.model_copy(deep=True)
+    q.applicant, q.spouse = p.spouse.model_copy(deep=True), p.applicant.model_copy(deep=True)
+    q.applicant.name, q.spouse.name = p.spouse.name or "배우자", p.applicant.name or "나"
+    q.seoul_residence_since, q.spouse_seoul_residence_since = p.spouse_seoul_residence_since, p.seoul_residence_since
+    q.district_residence_since, q.spouse_district_residence_since = p.spouse_district_residence_since, p.district_residence_since
+    for a in q.subscription:
+        a.holder = "spouse" if a.holder == "applicant" else "applicant"
+    q.homeless_since = derive_homeless_since(q)
+    return q

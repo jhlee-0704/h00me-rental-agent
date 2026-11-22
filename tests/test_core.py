@@ -152,7 +152,8 @@ class TestDiscordPayloads(unittest.TestCase):
             n.units = [u]
             notices[n.uid] = n
             evals[n.uid] = Evaluation(uid=n.uid, eligibility="PASS", fit_score=80 - i, components={},
-                                      checks=[CheckResult(item="소득·자산", status="PASS", detail="x" * 2000)], best_unit=u)
+                                      checks=[CheckResult(item="소득·자산", status="PASS", detail="x" * 2000)], best_unit=u,
+                                      applicant_role="spouse", role_note="배우자 명의 유리 — " + "y" * 2000)
         return {"today": date(2026, 11, 7), "notices": notices, "evals": evals, "new": {"soco:0"}, "open": list(notices.values()),
                 "sources": {"청년안심주택": "OK (13)"}, "mode": "kr"}
 
@@ -161,6 +162,8 @@ class TestDiscordPayloads(unittest.TestCase):
         from rental_agent.notify import build_payloads, _embed_len
         payloads = build_payloads(self._res(), Profile(), Preferences(), RULES, "# report")
         self.assertLessEqual(len(payloads[0]["content"]), 2000)
+        self.assertIn("신청 명의", payloads[0]["content"])
+        self.assertIn("누구 명의로 신청", [f["name"] for f in payloads[1]["embeds"][0]["fields"]])
         self.assertIsNotNone(payloads[0]["file"])
         embeds = [e for p in payloads[1:] for e in p["embeds"]]
         self.assertEqual(len(embeds), 13)
@@ -305,8 +308,8 @@ class TestProfileLoader(unittest.TestCase):
              "income": {"gross_monthly": 5_500_000, "net_monthly": 5_000_000},
              "assets": {"cash": 150_000_000},
              "housing": {"homeless": True, "last_home_sold": "never"},
-             "applicant": {"birth_date": "1994-03-01", "seoul_since": "2015-03-01",
-                           "subscription": {"opened": None, "payments": 96}},
+             "me": {"birth_date": "1994-03-01", "seoul_since": "2015-03-01",
+                    "subscription": {"opened": None, "payments": 96}},
              "spouse": {"birth_date": "1995-05-01"}}
         p = load_profile(d)
         self.assertEqual(income_total(p), 5_500_000)
@@ -320,3 +323,105 @@ class TestProfileLoader(unittest.TestCase):
         from rental_agent.models import load_profile
         p = load_profile({"cash_assets": 150_000_000, "monthly_net_income": 5_000_000})
         self.assertEqual(p.cash_assets, 150_000_000)
+
+
+class TestApplicantRole(unittest.TestCase):
+    ON = date(2026, 11, 22)
+
+    def _p(self, me: dict, spouse: dict, **hh):
+        from rental_agent.models import load_profile
+        d = {"household": {"marriage_date": "2024-10-12", "current_district": "성동구", **hh},
+             "income": {"gross_monthly": 5_500_000, "net_monthly": 5_000_000, "dual_earner": True},
+             "assets": {"cash": 150_000_000, "car_value": 0},
+             "housing": {"homeless": True, "last_home_sold": "never"}, "me": me, "spouse": spouse}
+        return load_profile(d)
+
+    def _roles(self, p, prog, district=None):
+        from rental_agent.eligibility import evaluate_roles
+        return evaluate_roles(p, RULES["programs"][prog], RULES, self.ON, district=district)
+
+    def test_swap_roles(self):
+        from rental_agent.models import swap_roles
+        p = self._p({"birth_date": "1987-03-01", "seoul_since": "2012-03-01", "district_since": "2021-06-01",
+                     "subscription": {"opened": "2018-11-01", "payments": 96}},
+                    {"birth_date": "1993-07-01", "seoul_since": "2019-09-01", "subscription": None})
+        q = swap_roles(p)
+        self.assertEqual(str(q.applicant.birth_date), "1993-07-01")
+        self.assertEqual(q.applicant.name, "배우자")
+        self.assertEqual(str(q.seoul_residence_since), "2019-09-01")
+        self.assertEqual(str(q.spouse_district_residence_since), "2021-06-01")
+        self.assertEqual([a.holder for a in q.subscription], ["spouse"])
+        self.assertEqual(str(p.homeless_since), "2017-03-01")      # 나 만30세 < 혼인일
+        self.assertEqual(str(q.homeless_since), "2023-07-01")      # 배우자 만30세 < 혼인일
+        self.assertEqual(str(swap_roles(q).applicant.birth_date), "1987-03-01")
+
+    def test_spouse_account_counts_only_for_spouse(self):
+        me = {"birth_date": "1992-01-01", "seoul_since": "2015-01-01", "subscription": None}
+        sp = {"birth_date": "1992-01-01", "seoul_since": "2015-01-01", "subscription": {"opened": "2019-01-01", "payments": 60}}
+        st, checks, role, note = self._roles(self._p(me, sp), "national")
+        self.assertEqual(role, "spouse")
+        self.assertIn("청약", note)
+        self.assertIn("신청자(배우자)", {c.item: c.detail for c in checks}["청약통장"])
+
+    def test_age_limit_forces_younger_spouse(self):
+        me = {"birth_date": "1985-01-01", "seoul_since": "2015-01-01", "subscription": {"opened": "2018-01-01", "payments": 96}}
+        sp = {"birth_date": "1992-05-01", "seoul_since": "2020-03-01", "subscription": None}
+        st, checks, role, note = self._roles(self._p(me, sp), "youth_safe_public")
+        self.assertEqual(role, "spouse")
+        self.assertNotEqual(st, "FAIL")
+        self.assertTrue(note.startswith("배우자 명의로만 자격 충족"))
+        st, _, role, _ = self._roles(self._p(me, sp), "long_jeonse")          # 장기전세는 본인 통장 1순위 → 나
+        self.assertEqual(role, "me")
+
+    def test_identical_and_household_only(self):
+        same = {"birth_date": "1992-05-01", "seoul_since": "2015-03-01", "subscription": {"opened": "2018-01-01", "payments": 96}}
+        p = self._p(dict(same), dict(same))
+        self.assertEqual(self._roles(p, "youth_safe_public")[2], "either")
+        role, note = self._roles(p, "integrated")[2:]
+        self.assertEqual(role, "either")
+        self.assertIn("개인 기준", note)
+
+    def test_missing_spouse_inputs(self):
+        role, note = self._roles(self._p({"birth_date": "1992-05-01", "subscription": {"payments": 96}}, {}), "national")[2:]
+        self.assertEqual(role, "me")
+        self.assertIn("미입력", note)
+
+    def test_happy_accepts_either_spouse_account(self):
+        p = self._p({"birth_date": "1992-05-01", "seoul_since": "2015-03-01", "subscription": None},
+                    {"birth_date": "1993-05-01", "seoul_since": "2016-03-01", "subscription": {"opened": "2020-01-01", "payments": 30}})
+        from rental_agent.eligibility import check_subscription
+        self.assertEqual(check_subscription(p, RULES["programs"]["happy"], self.ON).status, "PASS")
+        self.assertEqual(check_subscription(p, RULES["programs"]["national"], self.ON).status, "WARN")
+
+    def test_mirinae_residence_applicant_payments_summed(self):
+        p = self._p({"birth_date": "1990-01-01", "seoul_since": "2021-01-01", "subscription": {"opened": "2016-01-01", "payments": 80}},
+                    {"birth_date": "1991-01-01", "seoul_since": "2010-01-01", "subscription": {"opened": "2022-01-01", "payments": 40}})
+        st, checks, role, note = self._roles(p, "mirinae_apt")
+        rp = {c.item: c.detail for c in checks}["순위·가점(참고)"]
+        self.assertEqual(role, "spouse")                       # 서울 거주 16년 vs 5년
+        self.assertIn("청약(부부합산)5", rp)                    # 80 + 40 = 120회
+        self.assertIn("서울거주(신청자)5", rp)
+
+    def test_lh_happy_has_no_points(self):
+        from rental_agent.models import Notice, Preferences
+        from rental_agent.pipeline import evaluate_notice, program_for
+        n = Notice(uid="lh:1", source="seoul_housing_lh", operator="LH", title="행복주택 예비입주자", program="happy",
+                   region="서울특별시", district="송파구")
+        self.assertIsNone(program_for(n, RULES)["scheme"])
+        p = self._p({"birth_date": "1990-01-01", "seoul_since": "2021-01-01", "subscription": {"opened": "2016-01-01", "payments": 80}},
+                    {"birth_date": "1991-01-01", "seoul_since": "2010-01-01", "subscription": None})
+        e = evaluate_notice(n, p, Preferences(), RULES, self.ON)
+        self.assertEqual(e.applicant_role, "either")
+        self.assertFalse(any(c.item.startswith("순위") for c in e.checks))
+
+    def test_custom_local_points_and_tiebreak(self):
+        me = {"birth_date": "1990-01-01", "district_since": "2023-01-01", "subscription": None}
+        sp = {"birth_date": "1989-06-01", "district_since": "2023-01-01", "subscription": None}
+        st, checks, role, note = self._roles(self._p(me, sp, current_district="강북구"), "custom_nw", district="강북구")
+        rp = {c.item: c.detail for c in checks}["순위·가점(참고)"]
+        self.assertIn("예상 1순위", rp)
+        self.assertIn("강북구 거주2", rp)                       # 3.9년 → 3~5년 2점
+        self.assertEqual(role, "spouse")                       # 동점 → 생년월일 빠른 순
+        self.assertIn("동점", note)
+        rp2 = self._roles(self._p(me, sp, current_district="성동구"), "custom_nw", district="강북구")[1]
+        self.assertIn("예상 2순위", {c.item: c.detail for c in rp2}["순위·가점(참고)"])

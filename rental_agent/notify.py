@@ -17,7 +17,7 @@ import requests
 
 from . import env
 from .eligibility import household_size, income_base, income_ratio, income_total, is_dual
-from .report import MARK, PROGRAM_KO, _best_opt, opt, won
+from .report import MARK, PROGRAM_KO, _best_opt, opt, role_label, role_text, won
 
 API = "https://discord.com/api/v10"
 UA = "DiscordBot (https://github.com/jhlee-0704/h00me-rental-agent, 0.1)"
@@ -34,7 +34,7 @@ def _embed_len(e: dict) -> int:
     return n + sum(len(f["name"]) + len(f["value"]) for f in e.get("fields", []))
 
 
-def notice_embed(n, e, prefs) -> dict:
+def notice_embed(n, e, prefs, profile=None) -> dict:
     u = e.best_unit
     d = (u.district if u and u.district else None) or n.district or ("서울 전역" if n.citywide else "?")
     dday = f" (D-{(n.deadline - date.today()).days})" if n.deadline and n.deadline >= date.today() else ""
@@ -43,6 +43,8 @@ def notice_embed(n, e, prefs) -> dict:
         {"name": "자격", "value": MARK[e.eligibility], "inline": True},
         {"name": "마감/상태", "value": _cut(f"{n.deadline or n.status or '-'}{dday}", 1024), "inline": True},
     ]
+    if e.role_note:
+        fields.append({"name": "누구 명의로 신청", "value": _cut(role_text(e), 1024), "inline": False})
     if u:
         if u.walk_min_est is not None:
             fields.append({"name": "역·도보(추정)", "value": f"{u.nearest_station or ''} {u.walk_min_est:.0f}분", "inline": True})
@@ -105,11 +107,17 @@ def build_payloads(res: dict, profile, prefs, rules: dict, report_md: str, min_s
         lines.append("마감 임박: " + " / ".join(f"[{_cut(n.title, 40)}]({n.url}) D-{(n.deadline - today).days}" for n, _ in soon[:5]))
     if check:
         lines.append("원문 확인 필요: " + " / ".join(f"[{_cut(n.title, 40)}]({n.url})" for n, _ in check[:5]))
+    roles: dict[str, set] = {}
+    for n, e in rec + check:
+        if e.applicant_role:
+            roles.setdefault(PROGRAM_KO.get(n.program, n.program), set()).add(role_label(e, profile))
+    if roles:
+        lines.append("신청 명의: " + " · ".join(f"{k} → {'/'.join(sorted(v))}" for k, v in roles.items()))
     if not rec:
         lines.append("오늘 추천 기준(55점) 이상 공고 없음. 전체 내용은 첨부 리포트 참고.")
     payloads = [{"content": _cut("\n".join(lines), 2000), "embeds": [],
                  "file": (f"report-{today}.md", report_md.encode("utf-8"))}]
-    for chunk in pack([notice_embed(n, e, prefs) for n, e in rec[:20]]):
+    for chunk in pack([notice_embed(n, e, prefs, profile) for n, e in rec[:20]]):
         payloads.append({"content": None, "embeds": chunk, "file": None})
     return payloads
 
