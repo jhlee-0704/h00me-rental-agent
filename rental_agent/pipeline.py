@@ -8,13 +8,13 @@ from pathlib import Path
 
 from .classify import classify
 from .eligibility import evaluate
-from .extract import extract_units
+from .extract import conversion_rule, extract_units
 from .geo import districts_in_text, geocode
 from .http import Http, SourceUnavailable
 from .models import Evaluation, Notice, Preferences, Profile, Unit
-from .scoring import ELIG_S, s_area, s_cost, s_location, s_rooms, s_station, score, unit_station
+from .scoring import ELIG_S, convert_option, s_area, s_cost, s_location, s_rooms, s_station, score, unit_station
 from . import env
-from .sources import lh_api, seoul_housing, sh_site, soco
+from .sources import lh_api, lh_site, seoul_housing, sh_site, soco
 
 ROOT = Path(__file__).resolve().parent.parent
 OPEN_WORDS = ("모집중", "공고중", "접수중", "정정공고중", "상담요청")
@@ -108,6 +108,7 @@ def _load_cached(n: Notice, cd: Path) -> bool:
     n.district = n.district or d.get("district")
     n.units = [Unit(**u) for u in d.get("units", [])]
     n.notes += d.get("notes", [])
+    n.extra.update(d.get("extra", {}))
     n.detail_fetched = True
     return True
 
@@ -120,9 +121,16 @@ def _extract_all(n: Notice, cd: Path) -> None:
         if f is None or not f.exists() or a.kind == "preview-html":
             continue
         try:
-            us, text = extract_units(str(f), all_rows=all_rows)
+            us, text = extract_units(str(f), all_rows=all_rows, title=n.title)
             (cd / f"att{i}.txt").write_text(text, encoding="utf-8")
             units.extend(us)
+            rule = conversion_rule(text)
+            if rule and "conv_rate" not in n.extra:
+                n.extra["conv_rate"] = str(rule["rate"])
+                if rule.get("max_ratio"):
+                    n.extra["conv_ratio"] = str(rule["max_ratio"])
+                if "서울리츠" in text:
+                    n.notes.append("서울리츠 소유 단지는 월세→보증금 전환 한도 20%")
         except Exception as e:
             n.notes.append(f"첨부 추출 실패({a.name}): {type(e).__name__}")
     n.units = units
@@ -152,11 +160,13 @@ def enrich(http: Http, n: Notice, mode: str) -> None:
             _download(http, n, cd, lambda a: any(k in (a.kind or "") + a.name for k in ("PDF", "pdf", "주택", "목록", "내역", "xlsx")))
     elif n.source == "seoul_housing_sh":
         n.notes += sh_site.fetch_detail(http, n, cd)
+    elif n.source == "seoul_housing_lh" and mode == "kr":
+        n.notes += lh_site.fetch_detail(http, n, cd)
     else:
         return
     _extract_all(n, cd)
     (cd / "units.json").write_text(json.dumps({"district": n.district, "units": [u.model_dump() for u in n.units],
-                                               "notes": n.notes}, ensure_ascii=False, indent=1), encoding="utf-8")
+                                               "notes": n.notes, "extra": n.extra}, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def locate_units(http: Http, n: Notice, prefs: Preferences, geocode_budget: list[int]) -> None:
@@ -172,8 +182,24 @@ def locate_units(http: Http, n: Notice, prefs: Preferences, geocode_budget: list
         unit_station(u, n, prefs)
 
 
+def apply_conversion(n: Notice, prog: dict | None, prefs: Preferences) -> None:
+    """월세→보증금 전환이 가능하면 월세를 최대한 낮춘 옵션을 추가(자금 한도 내)."""
+    if prefs.budget.equity is None or not n.units:
+        return
+    default = (prog or {}).get("conversion") or {}
+    rate = float(n.extra.get("conv_rate") or default.get("rate") or 0)
+    ratio = float(n.extra.get("conv_ratio") or default.get("max_ratio") or 0)
+    if not rate or not ratio:
+        return
+    for u in n.units:
+        if any(o.converted for o in u.options):
+            continue
+        u.options += [c for c in (convert_option(o, ratio, rate, prefs) for o in list(u.options)) if c]
+
+
 def evaluate_notice(n: Notice, profile: Profile, prefs: Preferences, rules: dict, today: date) -> Evaluation:
     prog = (rules.get("programs") or {}).get(n.program or "", None)
+    apply_conversion(n, prog, prefs)
     flags: list[str] = []
     if prog is None:
         elig, checks = "UNKNOWN", []
@@ -261,7 +287,7 @@ def run(profile: Profile, prefs: Preferences, rules: dict, today: date | None = 
         det = [n for n in open_rel
                if (n.source == "soco" and (prefs.include_private_youth_safe or n.program == "youth_safe_public"))
                or (n.source == "seoul_housing_sh" and n.program != "unknown")
-               or (mode == "kr" and n.source == "lh_api" and n.program != "unknown")]
+               or (mode == "kr" and n.source in ("lh_api", "seoul_housing_lh") and n.program != "unknown")]
         for n in det[:max_details]:
             try:
                 enrich(http, n, mode)

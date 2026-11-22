@@ -28,6 +28,8 @@ past_long_jeonse_contract: null # [가점] 과거 장기전세 계약일(본인�
 
 total_assets: null              # [필수] 부동산(공시가)+자동차+금융자산(예금·주식·보험해약금 등)+일반자산(임차보증금 포함)−부채
 car_value: null                 # [필수] 비영업용 승용차 차량기준가액(2대 이상이면 최고가 1대로 판정, 총자산엔 전부 합산)
+cash_assets: null               # [예산] 보증금에 쓸 수 있는 현금성 자산(원) → 자기자금 = 이 값 − 비상금 − 이사비
+monthly_net_income: null        # [예산] 부부합산 월 실수령액(원) → 권장 월 주거비 = 20%, 상한 25%
 
 subscription:                   # [필수/가점] 부부 각각 기재 → 미리내집은 납입회차 부부 합산
   - holder: applicant           # applicant | spouse

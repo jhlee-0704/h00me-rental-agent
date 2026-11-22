@@ -456,11 +456,13 @@ def sniff(path: str) -> str:
     return "unknown"
 
 
-def extract_units(path: str, all_rows: bool = False, max_pages: int = 120) -> tuple[list[Unit], str]:
+def extract_units(path: str, all_rows: bool = False, max_pages: int = 120, title: str = "") -> tuple[list[Unit], str]:
     """Return (units, full text) for PDF / XLSX / HWP(text only)."""
     kind = sniff(path)
     if kind == "pdf":
         units, text = _pdf(path, all_rows, max_pages)
+        if not units and "(+)" in text:
+            units = units_from_lh_text(text, title)        # LH 텍스트형 표
     elif kind == "zip":
         try:
             units, text = _xlsx(path, all_rows)
@@ -531,3 +533,102 @@ def _dedupe(units: Iterable[Unit]) -> list[Unit]:
         seen.add(key)
         out.append(u)
     return out
+
+
+# ----------------------------------------------------------------------------- 보증금↔월세 전환 규칙
+_R2D = re.compile(r"월\s*임대료\s*(?:\(▼\))?\s*(?:→|를|에서)[^\n]{0,25}?(?:임대)?보증금|보증금으로\s*전환|임대보증금\s*↑|임대보증금\s*증액|증액\s*전환")
+
+
+def conversion_rule(text: str) -> dict | None:
+    """월세→보증금 전환(월세 인하) 규칙: {max_ratio, rate} from 공고문 text.
+
+    Rate candidates < 4 % are 보증금→월세(감액) rates and are ignored.
+    """
+    best = None
+    for m in _R2D.finditer(text or ""):
+        win = text[max(0, m.start() - 60): m.end() + 220]
+        r = re.search(r"(\d{2})\s*%\s*(?:까지|범위|를|이내)|최대\s*(\d{2})\s*%", win)
+        rates = [float(x) for x in re.findall(r"(\d{1,2}(?:\.\d{1,2})?)\s*%", win)]
+        rates = [x for x in rates if 4.0 <= x <= 10.0]
+        ratio = int(r.group(1) or r.group(2)) if r else None
+        if ratio and 10 <= ratio <= 90 and rates:
+            best = {"max_ratio": ratio / 100, "rate": rates[0] / 100, "source": "공고문"}
+            break
+        if rates and best is None:
+            best = {"max_ratio": None, "rate": rates[0] / 100, "source": "공고문(한도 미기재)"}
+    return best
+
+
+# ----------------------------------------------------------------------------- LH 텍스트형 임대조건표
+_PLUS = re.compile(r"^\(\+\)\s*([\d,]+)\s+([\d,]+)\s+([\d,]+)")
+_MONEY = re.compile(r"\d{1,3}(?:,\d{3})+")
+_AREA2 = re.compile(r"(?<![\d.])(\d{2,3}\.\d{2})(?!\d)")
+_TYPE = re.compile(r"^(\d{2}[A-Z]?)\b")
+_OTHER_GROUP = re.compile(r"청년|대학생|주거급여|고령|수급")
+
+
+def units_from_lh_text(text: str, title: str = "") -> list[Unit]:
+    """LH 행복주택 등 테두리 없는 임대조건표(텍스트) 파서.
+
+    Row pattern (verified on LH 2026-11-19 공고):
+      (+)ΔD D' R'            ← 최대 전환(보증금 증액) 시 보증금(천원)·월임대료(원)
+      신혼부부·
+      <형> <호수> … <전용> … <보증금 계> <계약금> <잔금> <월임대료>
+      한부모가족
+      (-)…                   ← 최대 전환(감액) — ignored
+    보증금 계 = 계약금 + 잔금 (천원) is used to locate the money columns.
+    """
+    names = [x.strip() for x in re.split(r"[,ㆍ]", re.sub(r"\s*(행복주택|국민임대|통합공공|예비입주자|입주자|모집).*$", "", title)) if x.strip()]
+    keys = {(nm[-3:] if nm[-1].isdigit() else nm[-2:]): nm for nm in names}
+    units: list[Unit] = []
+    cur_cplx, plus, grp = None, None, None
+    last_type, last_area = None, None
+    for raw in (text or "").split("\n"):
+        line = raw.strip()
+        if not line:
+            continue
+        for k, nm in keys.items():
+            if re.search(rf"(^|\s){re.escape(k)}(\s|/|$)", line):
+                if cur_cplx != nm:
+                    for u in units:
+                        if u.complex_name is None:
+                            u.complex_name = nm             # 단지명이 첫 행보다 뒤에 찍히는 레이아웃
+                    cur_cplx = nm
+        m = _PLUS.match(line)
+        if m:
+            plus = tuple(int(x.replace(",", "")) for x in m.groups())
+            continue
+        if line.startswith("(-)"):
+            continue
+        if "신혼" in line:
+            grp = "신혼부부·한부모가족"
+        elif _OTHER_GROUP.search(line) and not _MONEY.search(line):
+            grp = None
+        tm = _TYPE.match(line)
+        am = _AREA2.search(line)
+        if tm:
+            last_type = tm.group(1)
+        if am and 14 <= float(am.group(1)) <= 130:
+            last_area = float(am.group(1))
+        nums = [int(x.replace(",", "")) for x in _MONEY.findall(line)]
+        dep = mon = None
+        for i in range(len(nums) - 3):
+            if abs(nums[i] - nums[i + 1] - nums[i + 2]) <= 2 and nums[i] >= 10_000 and nums[i + 3] >= 10_000:
+                dep, mon = nums[i] * 1_000, nums[i + 3]
+                break
+        if dep is None:
+            continue
+        if grp:
+            u = Unit(complex_name=cur_cplx, unit_type=last_type, exclusive_area_m2=last_area,
+                     target_group=grp, options=[RentOption(deposit=dep, monthly=mon)])
+            if plus and plus[1] * 1_000 > dep and plus[2] < mon:
+                u.options.append(RentOption(deposit=plus[1] * 1_000, monthly=plus[2], converted=True,
+                                            base_deposit=dep, base_monthly=mon,
+                                            label=f"공고 최대전환 +{plus[0] / 10:,.0f}만"))
+            units.append(u)
+        grp, plus = None, None
+    from .geo import districts_in_text
+    for u in units:
+        ds = districts_in_text(u.complex_name or "")
+        u.district = ds[0] if len(ds) == 1 else None
+    return units

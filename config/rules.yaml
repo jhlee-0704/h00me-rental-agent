@@ -76,6 +76,7 @@ programs:
 
   happy:
     name: 행복주택(신혼부부·예비신혼부부)
+    conversion: {max_ratio: 0.5, rate: 0.06}   # 월세→보증금 전환(월세 인하). [원문] SH 행복주택 2025-3차: 기준임대료 50%까지 연 6.0%(서울리츠 단지 20%); LH 행복주택 전환이율 6%
     marriage_years_max: 7
     child_age_alt: 6
     allow_engaged: true
@@ -94,6 +95,7 @@ programs:
 
   happy_nhtown:
     name: 신혼희망타운 행복주택
+    conversion: {max_ratio: 0.5, rate: 0.06}   # 월세→보증금 전환(월세 인하). 행복주택 준용(미검증)
     marriage_years_max: 7
     child_age_alt: 6
     allow_engaged: true
@@ -110,6 +112,7 @@ programs:
 
   national:
     name: 국민임대(신혼부부 우선공급)
+    conversion: {max_ratio: 0.6, rate: 0.067}   # 월세→보증금 전환(월세 인하). SH 국민임대 2026: 증액 6.7%·한도 60% (2차 출처)
     marriage_years_max: 7
     child_age_alt: 6
     allow_engaged: true
@@ -151,6 +154,7 @@ programs:
   # ---------------------------------------------------------------- 매입·전세임대 (SH·LH 공통 지침)
   buy_nw1:
     name: 신혼·신생아 매입임대Ⅰ
+    conversion: {max_ratio: 0.6, rate: 0.06}   # 월세→보증금 전환(월세 인하). [원문] LH 신혼·신생아 매입Ⅰ: 기본월임대료 최대 60%, 연 6%, 10만원 단위
     marriage_years_max: 7
     child_age_alt: 6
     child_age_alt_status: WARN                   # 6세 이하 자녀 혼인가구 = 4순위
@@ -169,6 +173,7 @@ programs:
 
   buy_nw2:
     name: 신혼·신생아 매입임대Ⅱ
+    conversion: {max_ratio: 0.8, rate: 0.067}   # 월세→보증금 전환(월세 인하). SH 매입Ⅱ 전세형 전환 최대 80%·6.7% (2차 출처)
     marriage_years_max: 7
     child_age_alt: 6
     child_age_alt_status: WARN
@@ -188,6 +193,7 @@ programs:
 
   mirinae_house:
     name: 일반주택형 미리내집(=SH 신혼·신생아 매입Ⅱ)
+    conversion: {max_ratio: 0.8, rate: 0.067}   # 월세→보증금 전환(월세 인하). SH 일반주택형 미리내집 (2차 출처)
     marriage_years_max: 7
     child_age_alt: 6
     child_age_alt_status: WARN
@@ -247,6 +253,7 @@ programs:
 
   youth_safe_public:
     name: 청년안심주택(공공임대) 신혼부부Ⅰ·Ⅱ
+    conversion: {max_ratio: 0.5, rate: 0.06}   # 월세→보증금 전환(월세 인하). [원문] 청년안심 공공 2026-2차: 월임대료 50%까지, 연 6%
     marriage_years_max: 7
     child_age_alt: 6
     child_age_alt_status: WARN
@@ -285,6 +292,7 @@ programs:
   # ---------------------------------------------------------------- 미검증
   custom_nw:
     name: 신혼부부 수요자맞춤형(지역수요 맞춤형 매입임대, SH)
+    conversion: {max_ratio: 0.6, rate: 0.067}   # 월세→보증금 전환(월세 인하). [원문] SH 강북구 맞춤형(2026-10-26): 월임대료 60% 범위, 연 6.7%
     marriage_years_max: 7
     child_age_alt: 6                             # 6세 이하 자녀 한부모 포함
     allow_engaged: true

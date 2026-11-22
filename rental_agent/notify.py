@@ -50,7 +50,11 @@ def notice_embed(n, e, prefs) -> dict:
             fields.append({"name": "전용", "value": f"{u.exclusive_area_m2:g}㎡" + (f" ×{u.count}" if u.count else ""), "inline": True})
         bo = _best_opt(u, prefs)
         if bo:
-            fields.append({"name": "보증금/월세(최적)", "value": _cut(opt(bo), 1024), "inline": True})
+            from .report import burden_text
+            conv = f"\n(전환 전 {won(bo.base_deposit)} / 월 {won(bo.base_monthly)})" if bo.converted else ""
+            fields.append({"name": "보증금/월세(월세 최소화)", "value": _cut(f"{won(bo.deposit)} / 월 {won(bo.monthly)}{conv}", 1024), "inline": False})
+            if prefs.budget.equity is not None:
+                fields.append({"name": "월 부담금액(월세+대출 납입)", "value": _cut(burden_text(bo, prefs) + f" · 관리비 별도", 1024), "inline": False})
         if u.complex_name or u.address:
             fields.append({"name": "단지", "value": _cut(f"{u.complex_name or ''} {u.address or ''}".strip(), 1024), "inline": False})
     key_checks = [c for c in e.checks if c.item in ("소득·자산", "순위·가점(참고)") or c.status in ("FAIL", "WARN")]

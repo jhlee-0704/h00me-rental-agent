@@ -22,6 +22,9 @@ class RentOption(BaseModel):
     deposit: int                     # 임대보증금 (원)
     monthly: int                     # 월임대료 (원)
     label: Optional[str] = None      # e.g. "보증금 50%"
+    converted: bool = False          # 월세→보증금 전환으로 만든 옵션
+    base_deposit: Optional[int] = None
+    base_monthly: Optional[int] = None
 
 
 class Unit(BaseModel):
@@ -99,6 +102,8 @@ class Profile(BaseModel):
     last_home_disposal_date: Optional[date] = None  # 마지막 주택 처분일(미리내집: 5년 계속 무주택)
     past_long_jeonse_contract: Optional[date] = None  # 과거 장기전세 계약일(감점)
     total_assets: Optional[int] = None        # 부동산+자동차+금융+기타 - 부채(원)
+    cash_assets: Optional[int] = None         # 보증금에 쓸 수 있는 현금성 자산(원)
+    monthly_net_income: Optional[int] = None  # 부부합산 월 실수령액(원) — 예산 비율 계산용
     car_value: Optional[int] = None           # 자동차가액(원), 가장 비싼 1대 기준 아님 → 합산 규정 확인
     subscription: list[SubscriptionAccount] = Field(default_factory=list)
     current_district: Optional[str] = None
@@ -113,12 +118,68 @@ class Profile(BaseModel):
 
 # --------------------------------------------------------------------------- preferences
 class Budget(BaseModel):
+    """월 주거비 모델: cost = 월세 + 대출이자 + 관리비,  대출 = max(0, 보증금 − 자기자금).
+
+    대출 상품 선택: ① 신혼 버팀목(보증금 ≤ policy_deposit_cap, 대출 ≤ min(policy_loan_cap, LTV·보증금))
+                   ② 시중은행(대출 ≤ min(bank_loan_cap, LTV·보증금))  ③ 둘 다 불가 → 자금 부족.
+    """
+    equity: Optional[int] = None                  # 보증금 투입 자기자금. None → profile.cash_assets − reserve − moving_cost
+    reserve: int = 20_000_000                     # 비상금(보증금에 넣지 않음)
+    moving_cost: int = 5_000_000                  # 이사·입주비
+    target_cost_ratio: float = 0.20               # 권장 월 주거비 / 월 실수령
+    max_cost_ratio: float = 0.25                  # 상한
+    mgmt_fee: int = 150_000                       # 관리비 추정
+    policy_loan_rate: float = 0.033               # 금리표를 못 쓸 때의 기본값(연소득 6천~7.5천, 보증금 1.5억 초과)
+    # 신혼 버팀목 기본금리표: [부부합산 연소득 상한, [보증금 ≤0.5억, ≤1억, ≤1.5억, 1.5억 초과]]
+    policy_rate_grid: list = Field(default_factory=lambda: [
+        [20_000_000, [0.019, 0.020, 0.021, 0.022]],
+        [40_000_000, [0.022, 0.023, 0.024, 0.025]],
+        [60_000_000, [0.026, 0.027, 0.028, 0.029]],
+        [75_000_000, [0.030, 0.031, 0.032, 0.033]]])
+    policy_deposit_bands: list = Field(default_factory=lambda: [50_000_000, 100_000_000, 150_000_000])
+    policy_income_annual: Optional[int] = None    # 세전 부부합산 연소득 (None → profile에서 계산, 없으면 보수적 최상위 구간)
+    repayment_years: int = 10                     # 원리금균등 상환 가정 기간(표시용·amortized 점수용)
+    score_basis: Literal["interest", "amortized"] = "interest"   # 점수에 쓸 월 납입: 이자만 | 원리금
+    policy_loan_cap: int = 250_000_000            # 신혼 버팀목 수도권 한도
+    policy_deposit_cap: int = 400_000_000         # 신혼 버팀목 대상 보증금 상한(수도권)
+    bank_loan_rate: float = 0.040                 # 시중은행 전세대출(HF/HUG 보증) 가정
+    bank_loan_cap: int = 400_000_000              # HF 전세자금보증 최대
+    loan_ltv: float = 0.8                         # 보증금 대비 대출 비율 상한
+    target_monthly_cost: Optional[int] = None     # 권장 월 주거비
+    max_monthly_cost: Optional[int] = None        # 상한 월 주거비
+    # (구 방식, equity 미설정 시) 월 환산비용 = 월세 + 보증금 × opportunity_rate / 12
+    opportunity_rate: float = 0.04
+    max_monthly_equivalent: Optional[int] = None
     jeonse_max_deposit: Optional[int] = None
     monthly_max_deposit: Optional[int] = None
     monthly_max_rent: Optional[int] = None
-    # 보증금 기회비용 환산율(연). 월 환산비용 = 월세 + 보증금 × rate / 12
-    opportunity_rate: float = 0.04
-    max_monthly_equivalent: Optional[int] = None
+
+    def policy_rate(self, deposit: int) -> float | None:
+        """신혼 버팀목 기본금리. 연소득이 표 상한(7,500만) 초과면 None(대상 아님)."""
+        inc = self.policy_income_annual
+        rows = sorted(self.policy_rate_grid, key=lambda r: r[0])
+        if inc is None:
+            rates = rows[-1][1]                    # 소득 미상 → 가장 높은 금리 구간(보수적)
+        else:
+            row = next((r for r in rows if inc <= r[0]), None)
+            if row is None:
+                return None
+            rates = row[1]
+        k = sum(1 for b in self.policy_deposit_bands if deposit > b)
+        return rates[min(k, len(rates) - 1)]
+
+    def resolve(self, profile: "Profile") -> None:
+        """Fill equity / monthly cost limits from the (git-ignored) profile when not set explicitly."""
+        a, s_ = profile.applicant.monthly_income, profile.spouse.monthly_income
+        if self.policy_income_annual is None and a is not None and s_ is not None:
+            self.policy_income_annual = (a + s_) * 12      # 세전 월소득 × 12
+        if self.equity is None and profile.cash_assets is not None:
+            self.equity = max(0, profile.cash_assets - self.reserve - self.moving_cost)
+        if profile.monthly_net_income:
+            if self.target_monthly_cost is None:
+                self.target_monthly_cost = int(profile.monthly_net_income * self.target_cost_ratio)
+            if self.max_monthly_cost is None:
+                self.max_monthly_cost = int(profile.monthly_net_income * self.max_cost_ratio)
 
 
 class Workplace(BaseModel):

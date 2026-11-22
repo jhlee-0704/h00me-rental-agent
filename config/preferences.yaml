@@ -12,12 +12,27 @@ circuity: 1.3
 min_area_m2: 39                        # 전용면적
 min_rooms: 2
 
-budget:                                # 미정 → null이면 '월 환산비용'(월세 + 보증금×4%/12)으로 상대평가
-  jeonse_max_deposit: null             # 전세형 보증금 상한(원), 예: 300000000
-  monthly_max_deposit: null            # 월세형 보증금 상한(원), 예: 100000000
-  monthly_max_rent: null               # 월세형 월세 상한(원), 예: 600000
-  opportunity_rate: 0.04               # 보증금 기회비용(연) — 전월세 비교용
-  max_monthly_equivalent: null         # 월 환산비용 상한(원)
+budget:                                # 월 주거비 = 월세 + 대출이자 + 관리비. 개인 금액은 profile.yaml(커밋 안 됨)에서 계산
+  # equity(자기자금) = profile.cash_assets − reserve − moving_cost
+  # 권장/상한 월 주거비 = profile.monthly_net_income × target_cost_ratio / max_cost_ratio
+  reserve: 20000000                    # 비상금
+  moving_cost: 5000000                 # 이사·입주비
+  target_cost_ratio: 0.20
+  max_cost_ratio: 0.25
+  mgmt_fee: 150000                     # 관리비 추정
+  policy_loan_rate: 0.033              # 금리표 미사용 시 기본값
+  policy_rate_grid:                    # 신혼 버팀목 기본금리 [부부 연소득 상한, [보증금 ≤0.5억, ≤1억, ≤1.5억, 초과]] (우대: 자녀1 −0.3%p 등)
+    - [20000000, [0.019, 0.020, 0.021, 0.022]]
+    - [40000000, [0.022, 0.023, 0.024, 0.025]]
+    - [60000000, [0.026, 0.027, 0.028, 0.029]]
+    - [75000000, [0.030, 0.031, 0.032, 0.033]]
+  repayment_years: 10                  # 원리금균등 표시 기간
+  score_basis: interest                # 점수 기준 월 납입: interest(이자만, 버팀목 만기일시 가능) | amortized(원리금)
+  policy_loan_cap: 250000000           # 신혼 버팀목 수도권 한도
+  policy_deposit_cap: 400000000        # 신혼 버팀목 대상 보증금 상한(수도권)
+  bank_loan_rate: 0.040                # 시중은행 전세대출 가정(최근 3.4~3.9%, 상승 추세 → 보수적)
+  bank_loan_cap: 400000000             # HF 전세자금보증 최대
+  loan_ltv: 0.8
 
 include_private_youth_safe: true       # 청년안심주택 민간임대(공공지원민간임대, 시세 75~85%) 포함 여부
 

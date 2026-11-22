@@ -27,7 +27,9 @@ def _configs(a):
     if not prof_path.exists():
         prof_path = ROOT / "config" / "profile.example.yaml"
         print(f"[warn] {a.profile} 없음 → {prof_path.name} 사용 (자격은 '미확인')", file=sys.stderr)
-    return (Profile(**_load_yaml(prof_path)), Preferences(**_load_yaml(Path(a.prefs))), _load_yaml(Path(a.rules)))
+    profile, prefs = Profile(**_load_yaml(prof_path)), Preferences(**_load_yaml(Path(a.prefs)))
+    prefs.budget.resolve(profile)
+    return profile, prefs, _load_yaml(Path(a.rules))
 
 
 def cmd_run(a) -> int:
@@ -115,7 +117,7 @@ def cmd_doctor(a) -> int:
     except Exception as e:
         line("출구 IP", None, f"확인 불가 ({type(e).__name__})")
     mode = detect_mode(h)
-    line("실행 모드", True if mode == "kr" else None, mode + (" — LH 원문/API 수집 가능" if mode == "kr" else " — LH는 목록 미러만(SH·청년안심은 원문 수집)"))
+    line("실행 모드", True if mode == "kr" else None, mode + (" — LH 원문 접근 가능" if mode == "kr" else " — LH 원문 차단(LH는 목록 미러만, SH·청년안심은 원문 수집)"))
     for name, url in (("서울주거포털", "https://housing.seoul.go.kr/site/main/sh/publicLease/list"),
                       ("청년안심주택", "https://soco.seoul.go.kr/youth/main/main.do"),
                       ("SH 원문", "https://www.i-sh.co.kr/app/lay2/program/S1T294C297/www/brd/m_247/list.do?multi_itm_seq=2"),

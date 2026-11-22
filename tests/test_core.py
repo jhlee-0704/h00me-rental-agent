@@ -179,3 +179,101 @@ class TestDiscordPayloads(unittest.TestCase):
         env.load_env(Path(f.name))
         self.assertEqual(os.environ.get("RA_TEST_A"), "1")
         self.assertEqual(os.environ.get("RA_TEST_B"), "two")
+
+
+class TestFinance(unittest.TestCase):
+    def _prefs(self, **profile_kw):
+        from rental_agent.models import Preferences
+        prefs = Preferences(**yaml.safe_load((ROOT / "config" / "preferences.yaml").read_text(encoding="utf-8")))
+        prefs.budget.resolve(Profile(cash_assets=150_000_000, monthly_net_income=5_000_000, **profile_kw))
+        return prefs
+
+    def test_finance_products(self):
+        from rental_agent.models import RentOption
+        from rental_agent.scoring import finance, option_cost_score
+        prefs = self._prefs()
+        self.assertEqual(prefs.budget.equity, 125_000_000)
+        self.assertEqual(prefs.budget.target_monthly_cost, 1_000_000)
+        f = finance(RentOption(deposit=375_000_000, monthly=0), prefs)        # 버팀목 한도 꽉 채움, 소득 미상 → 3.3%
+        self.assertEqual(f.loan, 250_000_000)
+        self.assertTrue(f.product.startswith("버팀목 3.3%"))
+        self.assertEqual(f.cost, int(250_000_000 * 0.033 / 12 + 150_000))
+        self.assertAlmostEqual(f.cost_amortized, 2_449_000 + 150_000, delta=2_000)   # 10년 원리금균등 ≈ 245만
+        self.assertTrue(finance(RentOption(deposit=450_000_000, monthly=0), prefs).product.startswith("시중은행"))
+        self.assertIsNone(finance(RentOption(deposit=600_000_000, monthly=0), prefs).cost)
+        self.assertEqual(option_cost_score(RentOption(deposit=600_000_000, monthly=0), prefs), 0.0)
+        self.assertEqual(option_cost_score(RentOption(deposit=90_250_000, monthly=399_000), prefs), 1.0)
+
+    def test_rate_grid(self):
+        prefs = self._prefs(applicant={"monthly_income": 2_500_000}, spouse={"monthly_income": 2_500_000})
+        b = prefs.budget
+        self.assertEqual(b.policy_income_annual, 60_000_000)
+        self.assertEqual(b.policy_rate(200_000_000), 0.029)     # 4천~6천 구간, 보증금 1.5억 초과
+        self.assertEqual(b.policy_rate(80_000_000), 0.027)
+        b.policy_income_annual = 80_000_000
+        self.assertIsNone(b.policy_rate(200_000_000))           # 7,500만 초과 → 버팀목 대상 아님
+
+
+class TestConversion(unittest.TestCase):
+    def _prefs(self):
+        from rental_agent.models import Preferences
+        prefs = Preferences(**yaml.safe_load((ROOT / "config" / "preferences.yaml").read_text(encoding="utf-8")))
+        prefs.budget.resolve(Profile(cash_assets=150_000_000, monthly_net_income=5_000_000))
+        return prefs
+
+    def test_max_conversion_happy(self):
+        from rental_agent.models import RentOption
+        from rental_agent.scoring import convert_option, finance
+        prefs = self._prefs()
+        base = RentOption(deposit=114_000_000, monthly=430_000)          # SH 행복주택 39㎡ 평균
+        c = convert_option(base, 0.5, 0.06, prefs)
+        self.assertEqual(c.deposit, 114_000_000 + 43_000_000)           # 21.5만 × 12 ÷ 6% = 4,300만
+        self.assertEqual(c.monthly, 215_000)
+        fb, fc = finance(base, prefs), finance(c, prefs)
+        self.assertLess(fc.burden, fb.burden)                            # 전환(6%) > 버팀목(3.2%) → 월 부담 감소
+
+    def test_conversion_capped_by_financing(self):
+        from rental_agent.models import RentOption
+        from rental_agent.scoring import convert_option, max_financeable_deposit
+        prefs = self._prefs()
+        self.assertEqual(max_financeable_deposit(prefs), 125_000_000 + 250_000_000)
+        big = RentOption(deposit=360_000_000, monthly=900_000)           # 규칙상 +9,000만 가능하나 자금 한도 3.75억
+        c = convert_option(big, 0.5, 0.06, prefs)
+        self.assertEqual(c.deposit, 375_000_000)
+        self.assertIn("자금한도", c.label)
+
+    def test_rule_parser(self):
+        from rental_agent.extract import conversion_rule
+        t = "○ 월임대료(▼) → 임대보증금(▲) 전환 : 월임대료의 50%까지 임대보증금으로 전환 가능하며, 전환 이율은 6%입니다."
+        self.assertEqual(conversion_rule(t), {"max_ratio": 0.5, "rate": 0.06, "source": "공고문"})
+        t2 = "- 월임대료를 임대보증금으로 전환 시: 월임대료의 60% 범위 이내에서 전환 가능\n· 전환이율: 연 6.7% (향후 변동 가능)"
+        self.assertEqual(conversion_rule(t2)["max_ratio"], 0.6)
+        self.assertAlmostEqual(conversion_rule(t2)["rate"], 0.067)
+
+
+class TestLHTextTable(unittest.TestCase):
+    SAMPLE = """(+)60,000 180,400 201,660 개별
+신혼부부·
+41 8 0 10 41.39 21.4787 19.906982.7756 120,400 6,020114,380 501,660 난방
+한부모가족
+(-)101,000 19,400 796,240
+삼전 /
+(+)54,000 174,400 181,500
+청년
+36B 7 0 10 36.33 29.8705 33.544199.7446 108,360 5,418102,942 406,350
+천호 (소득有) /
+(+)54,000 174,400 181,500
+신혼부부·
+120,400 6,020114,380 451,500 10~14
+한부모가족"""
+
+    def test_parse(self):
+        from rental_agent.extract import units_from_lh_text
+        us = units_from_lh_text(self.SAMPLE, "서울삼전,강동천호 행복주택 예비입주자 모집공고")
+        self.assertEqual(len(us), 2)                         # 청년 행은 제외
+        a, b = us
+        self.assertEqual((a.complex_name, a.exclusive_area_m2, a.district), ("서울삼전", 41.39, "송파구"))
+        self.assertEqual((a.options[0].deposit, a.options[0].monthly), (120_400_000, 501_660))
+        self.assertEqual((a.options[1].deposit, a.options[1].monthly, a.options[1].converted), (180_400_000, 201_660, True))
+        self.assertEqual((b.complex_name, b.unit_type, b.exclusive_area_m2), ("강동천호", "36B", 36.33))   # 형·면적 이월
+        self.assertEqual(b.options[0].monthly, 451_500)

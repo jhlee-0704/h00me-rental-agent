@@ -28,17 +28,57 @@ def won(v: int | float | None) -> str:
     return f"{v / 1e4:,.0f}만"
 
 
-def opt(o: RentOption | None) -> str:
+def opt(o: RentOption | None, prefs=None) -> str:
     if o is None:
         return "-"
     lab = f" [{o.label}]" if o.label else ""
-    return f"{won(o.deposit)} / 월 {won(o.monthly)}{lab}"
+    s = f"{won(o.deposit)} / 월 {won(o.monthly)}{lab}"
+    if prefs is not None and prefs.budget.equity is not None:
+        s += " → " + burden_text(o, prefs)
+    return s
+
+
+def burden_text(o: RentOption, prefs, short: bool = False) -> str:
+    """월 부담금액 = 월세 + 대출 납입금 (관리비 별도)."""
+    from .scoring import finance
+    f = finance(o, prefs)
+    if f.cost is None:
+        return f"자금부족(필요대출 {won(f.loan)})"
+    if not f.loan:
+        return f"월 부담 {won(f.burden)}(월세만, 대출 없음)"
+    yrs = prefs.budget.repayment_years
+    if short:
+        return f"월 부담 {won(f.burden)}(이자만) / {won(f.burden_amortized)}({yrs}년 원리금)"
+    return (f"월 부담 {won(f.burden)} = 월세 {won(f.rent)} + 이자 {won(f.interest)} (만기일시) / "
+            f"{won(f.burden_amortized)} = 월세 {won(f.rent)} + 원리금 {won(f.payment)} ({yrs}년 균등) · "
+            f"{f.product} 대출 {won(f.loan)}")
 
 
 def _best_opt(u: Unit | None, prefs) -> RentOption | None:
     if not u or not u.options:
         return None
-    return max(u.options, key=lambda o: option_cost_score(o, prefs))
+    from .scoring import s_cost
+    return s_cost(u, prefs)[1]
+
+
+def _opt_short(o: RentOption, prefs) -> str:
+    tag = " [전환]" if o.converted else (f" [{o.label}]" if o.label else "")
+    s = f"{won(o.deposit)}/월 {won(o.monthly)}{tag}"
+    if prefs.budget.equity is not None:
+        from .scoring import finance
+        f = finance(o, prefs)
+        s += f" → 부담 {won(f.burden)}" if f.cost is not None else " → 자금부족"
+    return s
+
+
+def _cell(u: Unit | None, prefs) -> str:
+    o = _best_opt(u, prefs)
+    if o is None:
+        return "-"
+    conv = f" (전환 전 {won(o.base_deposit)}/월 {won(o.base_monthly)})" if o.converted else ""
+    if prefs.budget.equity is None:
+        return f"{won(o.deposit)} / 월 {won(o.monthly)}{conv}"
+    return f"{won(o.deposit)} / 월 {won(o.monthly)}{conv} → {burden_text(o, prefs, short=True)}"
 
 
 def _row(n: Notice, e: Evaluation, prefs) -> str:
@@ -48,7 +88,7 @@ def _row(n: Notice, e: Evaluation, prefs) -> str:
     area = f"{u.exclusive_area_m2:g}㎡" if u and u.exclusive_area_m2 else "-"
     dl = str(n.deadline) if n.deadline else (n.status or "-")
     return (f"| {e.fit_score:.0f} | {PROGRAM_KO.get(n.program, n.program)} | [{n.title[:38]}]({n.url}) | {d} | "
-            f"{walk} | {area} | {opt(_best_opt(u, prefs))} | {MARK[e.eligibility]} | {dl} |")
+            f"{walk} | {area} | {_cell(u, prefs)} | {MARK[e.eligibility]} | {dl} |")
 
 
 def _detail(n: Notice, e: Evaluation, prefs) -> list[str]:
@@ -63,7 +103,13 @@ def _detail(n: Notice, e: Evaluation, prefs) -> list[str]:
         for u in sorted(ok, key=lambda x: -(x.exclusive_area_m2 or 0))[:8]:
             L.append(f"  - {u.complex_name or ''} {u.address or ''} | {u.supply_kind or ''} {u.target_group} {u.unit_type or ''} "
                      f"전용 {u.exclusive_area_m2}㎡ ×{u.count or '?'} | "
-                     + " · ".join(opt(o) for o in u.options[:4]))
+                     + " · ".join(_opt_short(o, prefs) for o in u.options[:6]))
+    bo = _best_opt(e.best_unit, prefs)
+    if bo is not None and prefs.budget.equity is not None:
+        L.append(f"- **월 부담금액(월세+대출 납입)**: {burden_text(bo, prefs)} · 관리비 별도(추정 {won(prefs.budget.mgmt_fee)})")
+        if bo.converted:
+            L.append(f"  - 월세 최소화: 기본 {won(bo.base_deposit)}/월 {won(bo.base_monthly)} → 전환 {won(bo.deposit)}/월 {won(bo.monthly)} "
+                     f"({bo.label}). 전환이율이 대출금리보다 높아 대출로 보증금을 늘리는 편이 월 부담이 작음")
     if e.flags:
         L.append("- 비고: " + " / ".join(e.flags))
     if n.notes:
@@ -103,7 +149,7 @@ def render(res: dict, profile: Profile, prefs, rules: dict) -> str:
     today = res["today"]
     notices, evals = res["notices"], res["evals"]
     L = [f"# 공공임대 일일 리포트 — {today}", ""]
-    L.append(f"- 실행 모드: {'국내 IP — SH·LH·청년안심 원문 수집' if res.get('mode') == 'kr' else '해외 IP — SH·청년안심 원문, LH는 목록만'}")
+    L.append(f"- 실행 모드: {'LH 원문 접근 가능 — SH·LH·청년안심 원문 수집' if res.get('mode') == 'kr' else 'LH 원문 차단 — SH·청년안심만 원문, LH는 목록만'}")
     L.append("- 소스: " + " · ".join(f"{k} {v}" for k, v in res["sources"].items()))
     L.append(f"- 수집 {len(notices)}건 · 신규 {len(res['new'])}건{' (최초 실행: 전부 신규 처리)' if res['first_run'] else ''}"
              f" · 변경 {len(res['changed'])}건 · 신혼부부 관련 진행중 {len(res['open'])}건")
@@ -122,7 +168,7 @@ def render(res: dict, profile: Profile, prefs, rules: dict) -> str:
     other = [(n, e) for n, e in items if not e.excluded_reason and (n, e) not in rec and (n, e) not in city]
     excl = [(n, e) for n, e in items if e.excluded_reason]
 
-    head = "| 점수 | 사업 | 공고 | 자치구 | 역·도보(추정) | 전용 | 보증금/월세(예산 대비 최적) | 자격 | 마감/상태 |\n|---|---|---|---|---|---|---|---|---|"
+    head = "| 점수 | 사업 | 공고 | 자치구 | 역·도보(추정) | 전용 | 보증금/월세(월세 최소화) → 월 부담(월세+대출 납입) | 자격 | 마감/상태 |\n|---|---|---|---|---|---|---|---|---|"
     L += ["## 1. 추천 (진행중 · 조건 부합도순)", ""]
     if rec:
         L += [head] + [_row(n, e, prefs) for n, e in rec] + [""]
@@ -132,9 +178,9 @@ def render(res: dict, profile: Profile, prefs, rules: dict) -> str:
         L += ["오늘 기준 추천 임계(55점) 이상 공고 없음.", ""]
 
     L += ["## 2. 세대 목록 미확보 공고 — 원문 확인 필요", "",
-          ("해외 IP 실행: LH 원문·API가 차단되어 LH 공고는 세대 정보를 읽지 못함. 자격·사업 유형만 판정."
+          ("LH 원문·API가 차단된 환경: LH 공고는 세대 정보를 읽지 못함. 자격·사업 유형만 판정."
            if res.get("mode") != "kr" else
-           "국내 IP 실행이지만 첨부에서 세대 표를 추출하지 못한 공고(첨부 형식 미지원·다운로드 실패). 비고의 진단 메시지 참고."), ""]
+           "첨부에서 세대 표를 추출하지 못한 공고(LH API 키 미설정·첨부 형식 미지원·다운로드 실패). 비고의 진단 메시지 참고."), ""]
     if city:
         L += [head] + [_row(n, e, prefs) for n, e in city] + [""]
         for n, e in city:

@@ -160,7 +160,8 @@ def check_tiers(p: Profile, prog: dict, rules: dict, on: date) -> list[CheckResu
         inc_ok = None if tot is None else tot <= lim
         a_ok = None if (a_lim and p.total_assets is None) else (True if not a_lim else p.total_assets <= a_lim)
         c_ok = None if (c_lim and p.car_value is None) else (True if not c_lim else p.car_value <= c_lim)
-        lines.append(f"{t.get('name', '')}: {pct}%={_fmt(lim)}" + (f", 자산≤{_fmt(a_lim)}" if a_lim else "")
+        lines.append(f"{t.get('name', '')}: " + ("소득 무관" if pct >= 1000 else f"{pct}%={_fmt(lim)}")
+                     + (f", 자산≤{_fmt(a_lim)}" if a_lim else "")
                      + (f", 차≤{_fmt(c_lim)}" if c_lim else ""))
         if inc_ok and a_ok is not False and c_ok is not False:
             if best is None:
