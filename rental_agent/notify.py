@@ -17,7 +17,7 @@ import requests
 
 from . import env
 from .eligibility import household_size, income_base, income_ratio, income_total, is_dual
-from .report import MARK, PROGRAM_KO, _best_opt, opt, role_label, role_text, won
+from .report import PROGRAM_KO, _best_opt, role_label, won
 
 API = "https://discord.com/api/v10"
 UA = "DiscordBot (https://github.com/jhlee-0704/h00me-rental-agent, 0.1)"
@@ -34,43 +34,92 @@ def _embed_len(e: dict) -> int:
     return n + sum(len(f["name"]) + len(f["value"]) for f in e.get("fields", []))
 
 
-def notice_embed(n, e, prefs, profile=None) -> dict:
+WEEK = "월화수목금토일"
+BADGE = {"PASS": "✅ 적합", "WARN": "⚠️ 경계", "UNKNOWN": "❔ 미확인", "FAIL": "❌ 부적합"}
+
+
+def _md(d) -> str:
+    return f"{d.month}/{d.day}({WEEK[d.weekday()]})"
+
+
+def _dday(n, today) -> str:
+    if not n.deadline:
+        return n.status or "-"
+    left = (n.deadline - today).days
+    tag = "마감" if left < 0 else ("**오늘 마감**" if left == 0 else (f"**D-{left}**" if left <= 3 else f"D-{left}"))
+    return f"{_md(n.deadline)} {tag}"
+
+
+def _short(detail: str, n: int = 70) -> str:
+    d = detail.split(" — ")[0]
+    if "→" in d:
+        d = d.split("→", 1)[1].strip()
+    return _cut(d, n)
+
+
+def role_short(e, profile=None) -> str | None:
+    if not e.applicant_role:
+        return None
+    lab = role_label(e, profile)
+    note = e.role_note or ""
+    if e.applicant_role == "either":
+        return "무관 — 누가 신청해도 같음"
+    if "미입력 →" in note:
+        other = (profile.spouse.name if profile else None) or "배우자"
+        return f"**{lab}** — {other} 정보 미입력이라 비교 못 함"
+    head, _, why = note.partition(" — ")
+    return f"**{lab}** — " + _cut(why or head, 160)
+
+
+def notice_embed(n, e, prefs, profile=None, today=None) -> dict:
+    today = today or date.today()
     u = e.best_unit
     d = (u.district if u and u.district else None) or n.district or ("서울 전역" if n.citywide else "?")
-    dday = f" (D-{(n.deadline - date.today()).days})" if n.deadline and n.deadline >= date.today() else ""
+    desc = [f"{PROGRAM_KO.get(n.program, n.program)} · **{d}**"]
+    loc = []
+    if u and u.walk_min_est is not None:
+        loc.append(f"🚇 {u.nearest_station or '역'} 도보 {u.walk_min_est:.0f}분")
+    if u and u.exclusive_area_m2:
+        loc.append(f"📐 전용 {u.exclusive_area_m2:g}㎡" + (f" ({u.count}세대)" if u.count else ""))
+    if loc:
+        desc.append(" · ".join(loc))
+    if u and (u.address or u.complex_name):
+        desc.append(f"📍 {_cut((u.address or u.complex_name or '').strip(), 80)}")
     fields = [
-        {"name": "점수", "value": f"{e.fit_score:.0f}", "inline": True},
-        {"name": "자격", "value": MARK[e.eligibility], "inline": True},
-        {"name": "마감/상태", "value": _cut(f"{n.deadline or n.status or '-'}{dday}", 1024), "inline": True},
+        {"name": "점수", "value": f"**{e.fit_score:.0f}**/100", "inline": True},
+        {"name": "자격", "value": BADGE[e.eligibility], "inline": True},
+        {"name": "마감", "value": _cut(_dday(n, today), 1024), "inline": True},
     ]
-    if e.role_note:
-        fields.append({"name": "누구 명의로 신청", "value": _cut(role_text(e), 1024), "inline": False})
-    if u:
-        if u.walk_min_est is not None:
-            fields.append({"name": "역·도보(추정)", "value": f"{u.nearest_station or ''} {u.walk_min_est:.0f}분", "inline": True})
-        if u.exclusive_area_m2:
-            fields.append({"name": "전용", "value": f"{u.exclusive_area_m2:g}㎡" + (f" ×{u.count}" if u.count else ""), "inline": True})
-        bo = _best_opt(u, prefs)
-        if bo:
-            from .report import burden_text
-            conv = f"\n(전환 전 {won(bo.base_deposit)} / 월 {won(bo.base_monthly)})" if bo.converted else ""
-            fields.append({"name": "보증금/월세(월세 최소화)", "value": _cut(f"{won(bo.deposit)} / 월 {won(bo.monthly)}{conv}", 1024), "inline": False})
-            if prefs.budget.equity is not None:
-                fields.append({"name": "월 부담금액(월세+대출 납입)", "value": _cut(burden_text(bo, prefs) + f" · 관리비 별도", 1024), "inline": False})
-        if u.complex_name or u.address:
-            fields.append({"name": "단지", "value": _cut(f"{u.complex_name or ''} {u.address or ''}".strip(), 1024), "inline": False})
-    key_checks = [c for c in e.checks if c.item in ("소득·자산", "순위·가점(참고)") or c.status in ("FAIL", "WARN")]
-    if key_checks:
-        fields.append({"name": "판정 근거", "value": _cut("\n".join(f"{c.item}: {c.detail}" for c in key_checks[:4]), 1024), "inline": False})
-    if e.flags:
-        fields.append({"name": "비고", "value": _cut(" / ".join(e.flags), 1024), "inline": False})
+    bo = _best_opt(u, prefs) if u else None
+    if bo:
+        conv = f"\n-# 월세→보증금 전환 적용 (원래 {won(bo.base_deposit)} / 월 {won(bo.base_monthly)})" if bo.converted else ""
+        lab = f" · {bo.label}" if bo.label and not bo.converted else ""
+        fields.append({"name": "💰 보증금 / 월세", "value": _cut(f"{won(bo.deposit)} / 월 {won(bo.monthly)}{lab}{conv}", 1024), "inline": False})
+        if prefs.budget.equity is not None:
+            from .scoring import finance
+            f = finance(bo, prefs)
+            if f.cost is None:
+                v = f"❌ 자금 부족 (필요 대출 {won(f.loan)})"
+            elif not f.loan:
+                v = f"**{won(f.burden)}** (월세만, 대출 없음)"
+            else:
+                v = (f"**{won(f.burden)}** 이자만 · {won(f.burden_amortized)} {prefs.budget.repayment_years}년 원리금"
+                     f"\n-# {f.product} 대출 {won(f.loan)} · 관리비 별도")
+            fields.append({"name": "💸 월 부담 (월세+대출)", "value": _cut(v, 1024), "inline": False})
+    rs = role_short(e, profile)
+    if rs:
+        fields.append({"name": "👤 신청 명의", "value": _cut(rs, 1024), "inline": False})
+    todo = [f"• {c.item}: {_short(c.detail)}" for c in e.checks if c.status in ("FAIL", "WARN", "UNKNOWN")]
+    todo += [f"• {x}" for x in e.flags if not x.startswith("마감 D-")]
+    if todo:
+        fields.append({"name": "⚠️ 확인할 점", "value": _cut("\n".join(todo[:6]), 1024), "inline": False})
     return {
         "title": _cut(n.title, 256),
         "url": n.url,
-        "description": _cut(f"{PROGRAM_KO.get(n.program, n.program)} · {d} · 운영 {n.operator}", 4096),
+        "description": _cut("\n".join(desc), 4096),
         "color": COLORS.get(e.eligibility, 0x3498DB),
         "fields": fields[:25],
-        "footer": {"text": "public-rental-agent"},
+        "footer": {"text": _cut(f"운영 {n.operator} · 게시 {n.posted or '-'}", 2048)},
     }
 
 
@@ -95,29 +144,30 @@ def build_payloads(res: dict, profile, prefs, rules: dict, report_md: str, min_s
     rec = [(n, e) for n, e in items if not e.excluded_reason and e.fit_score >= min_score and not (n.citywide and not n.units)]
     check = [(n, e) for n, e in items if not e.excluded_reason and n.citywide and not n.units]
     soon = [(n, e) for n, e in items if not e.excluded_reason and n.deadline and 0 <= (n.deadline - today).days <= 3]
-    lines = [f"**공공임대 일일 리포트 — {today}**",
-             "소스: " + " · ".join(f"{k} {v.split(' ')[0]}" for k, v in res["sources"].items()),
-             f"신규 {len(res['new'])}건 · 신혼부부 관련 진행중 {len(res['open'])}건 · 추천 {len(rec)}건"]
+    lines = [f"## 🏠 공공임대 브리핑 · {today.month}월 {today.day}일({WEEK[today.weekday()]})",
+             f"**추천 {len(rec)}건** · 신규 {len(res['new'])} · 신혼부부 관련 진행중 {len(res['open'])}"]
     tot = income_total(profile)
     if tot is not None:
         n_ = household_size(profile)
-        lines.append(f"가구 {n_}인 · 월 {won(tot)} = 기준소득({won(income_base(rules, n_))})의 {income_ratio(profile, rules):.0f}%"
+        lines.append(f"소득 {won(tot)} = 기준({won(income_base(rules, n_))})의 {income_ratio(profile, rules):.0f}%"
                      + (" · 맞벌이" if is_dual(profile) else ""))
     if soon:
-        lines.append("마감 임박: " + " / ".join(f"[{_cut(n.title, 40)}](<{n.url}>) D-{(n.deadline - today).days}" for n, _ in soon[:5]))
+        lines += ["", "**⏰ 마감 임박**"] + [f"- [{_cut(n.title, 45)}](<{n.url}>) · {_dday(n, today)}" for n, _ in soon[:5]]
     if check:
-        lines.append("원문 확인 필요: " + " / ".join(f"[{_cut(n.title, 40)}](<{n.url}>)" for n, _ in check[:5]))
+        lines += ["", "**🔎 원문 확인 필요** (세대 표를 못 읽음)"] + [f"- [{_cut(n.title, 45)}](<{n.url}>)" for n, _ in check[:5]]
     roles: dict[str, set] = {}
     for n, e in rec + check:
         if e.applicant_role:
             roles.setdefault(PROGRAM_KO.get(n.program, n.program), set()).add(role_label(e, profile))
     if roles:
-        lines.append("신청 명의: " + " · ".join(f"{k} → {'/'.join(sorted(v))}" for k, v in roles.items()))
+        lines += ["", "**👤 신청 명의**"] + [f"- {k}: {'/'.join(sorted(v))}" for k, v in roles.items()]
     if not rec:
-        lines.append("오늘 추천 기준(55점) 이상 공고 없음. 전체 내용은 첨부 리포트 참고.")
+        lines += ["", f"오늘은 추천 기준({min_score:.0f}점) 이상 공고가 없습니다."]
+    bad = [k for k, v in res["sources"].items() if not str(v).startswith("OK")]
+    lines += ["", "-# 수집 " + ("모두 정상" if not bad else "오류: " + ", ".join(bad)) + " · 전체 내용은 첨부 리포트"]
     payloads = [{"content": _cut("\n".join(lines), 2000), "embeds": [],
                  "file": (f"report-{today}.md", report_md.encode("utf-8"))}]
-    for chunk in pack([notice_embed(n, e, prefs, profile) for n, e in rec[:20]]):
+    for chunk in pack([notice_embed(n, e, prefs, profile, today) for n, e in rec[:20]]):
         payloads.append({"content": None, "embeds": chunk, "file": None})
     return payloads
 

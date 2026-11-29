@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import date, datetime
 from pathlib import Path
 
@@ -209,6 +210,19 @@ def program_for(n: Notice, rules: dict) -> dict | None:
     return prog
 
 
+def _base_title(t: str) -> str:
+    return re.sub(r"\s+", "", re.sub(r"[\[(]\s*(정정|변경|재)\s*공고\s*[\])]", "", t))
+
+
+def superseded(notices: list[Notice], evals: dict) -> None:
+    """정정공고가 있으면 같은 제목의 원공고는 제외(같은 내용이 두 번 추천되지 않게)."""
+    fixed = {_base_title(n.title) for n in notices if re.search(r"정정\s*공고", n.title)}
+    for n in notices:
+        e = evals.get(n.uid)
+        if e and not e.excluded_reason and not re.search(r"정정\s*공고", n.title) and _base_title(n.title) in fixed:
+            e.excluded_reason = "정정공고로 대체"
+
+
 def evaluate_notice(n: Notice, profile: Profile, prefs: Preferences, rules: dict, today: date) -> Evaluation:
     prog = program_for(n, rules)
     apply_conversion(n, prog, prefs)
@@ -314,6 +328,7 @@ def run(profile: Profile, prefs: Preferences, rules: dict, today: date | None = 
             n.detail_blocked = mode != "kr"
 
     evals = {n.uid: evaluate_notice(n, profile, prefs, rules, today) for n in open_rel}
+    superseded(open_rel, evals)
     st["runs"].append({"at": datetime.now().isoformat(timespec="seconds"), "sources": src_status,
                        "n_notices": len(notices), "n_open_relevant": len(open_rel), "new": len(new)})
     st["runs"] = st["runs"][-60:]

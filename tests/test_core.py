@@ -164,7 +164,7 @@ class TestDiscordPayloads(unittest.TestCase):
         self.assertLessEqual(len(payloads[0]["content"]), 2000)
         self.assertIn("신청 명의", payloads[0]["content"])
         self.assertNotIn("](http", payloads[0]["content"])      # 링크 미리보기 억제: ](<url>)
-        self.assertIn("누구 명의로 신청", [f["name"] for f in payloads[1]["embeds"][0]["fields"]])
+        self.assertIn("👤 신청 명의", [f["name"] for f in payloads[1]["embeds"][0]["fields"]])
         self.assertIsNotNone(payloads[0]["file"])
         embeds = [e for p in payloads[1:] for e in p["embeds"]]
         self.assertEqual(len(embeds), 13)
@@ -442,3 +442,15 @@ class TestMergedRentCells(unittest.TestCase):
         self.assertEqual([u.exclusive_area_m2 for u in us], [33.74, 33.82])
         for u in us:
             self.assertEqual([(o.deposit, o.monthly) for o in u.options], [(123_000_000, 582_000), (172_000_000, 382_000)])
+
+
+class TestSuperseded(unittest.TestCase):
+    def test_correction_replaces_original(self):
+        from rental_agent.models import Evaluation
+        from rental_agent.pipeline import superseded
+        a = Notice(uid="a", source="x", operator="LH", title="서울삼전 행복주택 예비입주자 모집공고")
+        b = Notice(uid="b", source="x", operator="LH", title="[정정공고]서울삼전 행복주택 예비입주자 모집공고")
+        ev = {k: Evaluation(uid=k, eligibility="PASS", checks=[], fit_score=80, components={}) for k in "ab"}
+        superseded([a, b], ev)
+        self.assertEqual(ev["a"].excluded_reason, "정정공고로 대체")
+        self.assertIsNone(ev["b"].excluded_reason)
