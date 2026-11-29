@@ -1,4 +1,4 @@
-# 매일 정해진 시각에 실행되는 작업 등록. conda/venv 환경을 켠 상태에서 실행하면 그 파이썬 경로가 기록됨.
+﻿# 매일 정해진 시각에 실행되는 작업 등록. conda/venv 환경을 켠 상태에서 실행하면 그 파이썬 경로가 기록됨.
 #   powershell -ExecutionPolicy Bypass -File ops\windows\register_task.ps1 -Time 18:40
 #   (직접 지정) ... -Python C:\Users\me\miniconda3\envs\rental\python.exe
 param([string]$Time = "18:40", [string]$Python = "")
