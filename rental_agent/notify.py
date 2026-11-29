@@ -104,9 +104,9 @@ def build_payloads(res: dict, profile, prefs, rules: dict, report_md: str, min_s
         lines.append(f"가구 {n_}인 · 월 {won(tot)} = 기준소득({won(income_base(rules, n_))})의 {income_ratio(profile, rules):.0f}%"
                      + (" · 맞벌이" if is_dual(profile) else ""))
     if soon:
-        lines.append("마감 임박: " + " / ".join(f"[{_cut(n.title, 40)}]({n.url}) D-{(n.deadline - today).days}" for n, _ in soon[:5]))
+        lines.append("마감 임박: " + " / ".join(f"[{_cut(n.title, 40)}](<{n.url}>) D-{(n.deadline - today).days}" for n, _ in soon[:5]))
     if check:
-        lines.append("원문 확인 필요: " + " / ".join(f"[{_cut(n.title, 40)}]({n.url})" for n, _ in check[:5]))
+        lines.append("원문 확인 필요: " + " / ".join(f"[{_cut(n.title, 40)}](<{n.url}>)" for n, _ in check[:5]))
     roles: dict[str, set] = {}
     for n, e in rec + check:
         if e.applicant_role:

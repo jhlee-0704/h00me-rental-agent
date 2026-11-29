@@ -163,6 +163,7 @@ class TestDiscordPayloads(unittest.TestCase):
         payloads = build_payloads(self._res(), Profile(), Preferences(), RULES, "# report")
         self.assertLessEqual(len(payloads[0]["content"]), 2000)
         self.assertIn("신청 명의", payloads[0]["content"])
+        self.assertNotIn("](http", payloads[0]["content"])      # 링크 미리보기 억제: ](<url>)
         self.assertIn("누구 명의로 신청", [f["name"] for f in payloads[1]["embeds"][0]["fields"]])
         self.assertIsNotNone(payloads[0]["file"])
         embeds = [e for p in payloads[1:] for e in p["embeds"]]
