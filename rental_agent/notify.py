@@ -147,8 +147,7 @@ def build_payloads(res: dict, profile, prefs, rules: dict, report_md: str, min_s
     soon = [(n, e) for n, e in items if not e.excluded_reason and n.deadline and 0 <= (n.deadline - today).days <= 3]
     lines = [f"## 🏠 공공임대 브리핑 · {today.month}월 {today.day}일({WEEK[today.weekday()]})",
              f"**추천 {len(rec)}건** · 신규 {len(res['new'])} · 신혼부부 관련 진행중 {len(res['open'])}"]
-    if notion_url:
-        lines.append(f"### 📒 [노션에서 오늘 리포트 열기](<{notion_url}>)")
+
     tot = income_total(profile)
     if tot is not None:
         n_ = household_size(profile)
@@ -170,6 +169,8 @@ def build_payloads(res: dict, profile, prefs, rules: dict, report_md: str, min_s
     if notion_err:
         bad.append(f"노션 발행({notion_err})")
     lines += ["", "-# " + ("수집 모두 정상" if not bad else "⚠️ 오류: " + ", ".join(bad)) + " · 전체 내용은 첨부 리포트"]
+    if notion_url:
+        lines += ["", f"### 📒 [노션에서 오늘 리포트 열기](<{notion_url}>)"]
     head_embeds = []
     if notion_url:
         head_embeds.append({"title": f"📒 공공임대 브리핑 {today} — 노션에서 열기", "url": notion_url,
