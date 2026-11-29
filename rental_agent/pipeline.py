@@ -116,6 +116,20 @@ def _load_cached(n: Notice, cd: Path) -> bool:
     return True
 
 
+_SITE_RE = re.compile(r"(?:주택\s*위치|소\s*재\s*지|단지\s*위치)\s*[:：]?\s*서울(?:특별)?시\s*([가-힣]{1,3}구)")
+
+
+def site_gu(n: Notice, text: str) -> None:
+    """공고문의 '주택위치: 서울특별시 OO구 …'를 사이트 분류(카테고리)보다 우선한다."""
+    m = _SITE_RE.search(text or "")
+    if not m:
+        return
+    gu = m.group(1)
+    if n.district and n.district != gu:
+        n.notes.append(f"자치구: 공고문 주택위치 기준 {gu} (사이트 분류 {n.district}와 다름)")
+    n.district = gu
+
+
 def _extract_all(n: Notice, cd: Path) -> None:
     all_rows = n.program not in MIXED_GROUP_PROGRAMS        # 신혼 전용 공고는 표의 모든 행이 대상
     units: list[Unit] = list(n.units)
@@ -127,6 +141,8 @@ def _extract_all(n: Notice, cd: Path) -> None:
             us, text = extract_units(str(f), all_rows=all_rows, title=n.title)
             (cd / f"att{i}.txt").write_text(text, encoding="utf-8")
             units.extend(us)
+            if n.source == "soco":
+                site_gu(n, text)
             rule = conversion_rule(text)
             if rule and "conv_rate" not in n.extra:
                 n.extra["conv_rate"] = str(rule["rate"])

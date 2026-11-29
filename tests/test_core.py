@@ -454,3 +454,12 @@ class TestSuperseded(unittest.TestCase):
         superseded([a, b], ev)
         self.assertEqual(ev["a"].excluded_reason, "정정공고로 대체")
         self.assertIsNone(ev["b"].excluded_reason)
+
+
+class TestSiteDistrict(unittest.TestCase):
+    def test_notice_address_beats_site_category(self):
+        from rental_agent.pipeline import site_gu
+        n = Notice(uid="soco:1", source="soco", operator="민간", title="[민간임대] 연신내역 루미노816 추가모집공고", district="중랑구")
+        site_gu(n, "- 주택위치 : 서울특별시 은평구 불광동 302-13번지 외 1필지 (3,6호선 연신내역 3번 출구)")
+        self.assertEqual(n.district, "은평구")
+        self.assertTrue(any("사이트 분류 중랑구" in x for x in n.notes))

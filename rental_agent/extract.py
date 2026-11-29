@@ -26,7 +26,7 @@ import pdfplumber
 from .models import RentOption, Unit
 
 # 추출 로직이 바뀌면 올린다 → 캐시된 units.json을 버리고 첨부에서 다시 추출
-EXTRACT_VERSION = 2
+EXTRACT_VERSION = 3
 
 AREA_DEC = re.compile(r"(?<![\d.])(\d{2,3}\.\d{1,2})(?![\d.])")
 AREA_TYPE = re.compile(r"^(\d{2,3})\s*([A-Za-z]{0,2})(?:형)?(?:\s*\(.*\))?$")

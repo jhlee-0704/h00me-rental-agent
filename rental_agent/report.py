@@ -108,52 +108,140 @@ def _opt_short(o: RentOption, prefs) -> str:
     return s
 
 
-def _cell(u: Unit | None, prefs) -> str:
-    o = _best_opt(u, prefs)
-    if o is None:
-        return "-"
-    conv = f" (전환 전 {won(o.base_deposit)}/월 {won(o.base_monthly)})" if o.converted else ""
-    if prefs.budget.equity is None:
-        return f"{won(o.deposit)} / 월 {won(o.monthly)}{conv}"
-    return f"{won(o.deposit)} / 월 {won(o.monthly)}{conv} → {burden_text(o, prefs, short=True)}"
+BADGE = {"PASS": "✅ 적합", "WARN": "⚠️ 경계", "UNKNOWN": "❔ 미확인", "FAIL": "❌ 부적합"}
+ICON = {"PASS": "✅", "WARN": "⚠️", "UNKNOWN": "❔", "FAIL": "❌"}
+WEEK = "월화수목금토일"
 
 
-def _row(n: Notice, e: Evaluation, prefs, profile: Profile | None = None) -> str:
-    u = e.best_unit
+class Links:
+    """본문은 [제목][L1], 주소는 문서 끝에 모아 둔다 → 원문(.md) 그대로 읽어도 표가 깨지지 않음."""
+    def __init__(self):
+        self.urls: list[str] = []
+
+    def ref(self, url: str | None) -> str | None:
+        if not url:
+            return None
+        if url not in self.urls:
+            self.urls.append(url)
+        return f"L{self.urls.index(url) + 1}"
+
+    def md(self, text: str, url: str | None) -> str:
+        r = self.ref(url)
+        return f"[{text}][{r}]" if r else text
+
+    def footer(self) -> list[str]:
+        return [f"[L{i + 1}]: {u}" for i, u in enumerate(self.urls)]
+
+
+def short_title(t: str, n: int = 40) -> str:
+    import re
+    t = re.sub(r"^\s*\[(민간임대|공공임대)\]\s*", "", t or "")
+    return t if len(t) <= n else t[: n - 1] + "…"
+
+
+def _md(d) -> str:
+    return f"{d.month}/{d.day}({WEEK[d.weekday()]})"
+
+
+def dday(n: Notice, today) -> str:
+    if not n.deadline:
+        return n.status or "-"
+    left = (n.deadline - today).days
+    tag = "마감" if left < 0 else ("**오늘 마감**" if left == 0 else (f"**D-{left}**" if left <= 3 else f"D-{left}"))
+    return f"{_md(n.deadline)} {tag}"
+
+
+def _where(n: Notice, u: Unit | None) -> str:
     d = (u.district if u and u.district else None) or n.district or ("서울 전역" if n.citywide else "?")
-    walk = f"{u.nearest_station or ''} {u.walk_min_est:.0f}분" if u and u.walk_min_est is not None else "-"
+    if u and u.walk_min_est is not None:
+        return f"{d} · {u.nearest_station or '역'} {u.walk_min_est:.0f}분"
+    return d
+
+
+def _money(o: RentOption | None) -> str:
+    return "-" if o is None else f"{won(o.deposit)} / {won(o.monthly)}"
+
+
+def _burden_short(o: RentOption | None, prefs) -> str:
+    if o is None or prefs.budget.equity is None:
+        return "-"
+    from .scoring import finance
+    f = finance(o, prefs)
+    if f.cost is None:
+        return "자금 부족"
+    return f"**{won(f.burden)}**"
+
+
+def _burden_lines(o: RentOption, prefs) -> list[str]:
+    from .scoring import finance
+    f = finance(o, prefs)
+    if f.cost is None:
+        return [f"❌ 자금 부족 — 필요 대출 {won(f.loan)}이 한도를 넘음"]
+    if not f.loan:
+        return [f"**{won(f.burden)}** = 월세 {won(f.rent)} (대출 없음)"]
+    yrs = prefs.budget.repayment_years
+    return [f"**{won(f.burden)}** = 월세 {won(f.rent)} + 이자 {won(f.interest)} (만기일시, 원금은 퇴거 때 보증금으로 상환)",
+            f"{won(f.burden_amortized)} = 월세 {won(f.rent)} + 원리금 {won(f.payment)} ({yrs}년 균등 상환 시)",
+            f"{f.product} 대출 {won(f.loan)}"]
+
+
+def _summary_row(n: Notice, e: Evaluation, prefs, profile, links: Links, today) -> str:
+    u = e.best_unit
+    o = _best_opt(u, prefs)
     area = f"{u.exclusive_area_m2:g}㎡" if u and u.exclusive_area_m2 else "-"
-    dl = str(n.deadline) if n.deadline else (n.status or "-")
-    return (f"| {e.fit_score:.0f} | {PROGRAM_KO.get(n.program, n.program)} | [{n.title[:38]}]({n.url}) | {d} | "
-            f"{walk} | {area} | {_cell(u, prefs)} | {MARK[e.eligibility]} | {role_label(e, profile)} | {dl} |")
+    return (f"| {e.fit_score:.0f} | {links.md(short_title(n.title, 34), n.url)} | {PROGRAM_KO.get(n.program, n.program)} | "
+            f"{_where(n, u)} | {area} | {_money(o)} | {_burden_short(o, prefs)} | {ICON[e.eligibility]} | "
+            f"{role_label(e, profile)} | {dday(n, today)} |")
 
 
-def _detail(n: Notice, e: Evaluation, prefs, profile: Profile | None = None) -> list[str]:
-    L = [f"#### {n.title}", f"- 링크: {n.url}", f"- 사업: {PROGRAM_KO.get(n.program, n.program)} · 운영 {n.operator}"
-         f" · 게시 {n.posted} · 마감/신청 {n.deadline or '-'} · 상태 {n.status or '-'}"]
+SUMMARY_HEAD = ["| 점수 | 공고 | 사업 | 위치·역 도보 | 전용 | 보증금 / 월세 | 월 부담 | 자격 | 신청 | 마감 |",
+                "|--:|---|---|---|--:|---|--:|:-:|:-:|---|"]
+
+
+def _card(idx: int, n: Notice, e: Evaluation, prefs, profile, links: Links, today) -> list[str]:
+    u = e.best_unit
+    o = _best_opt(u, prefs)
+    L = [f"### {idx}. {short_title(n.title, 60)}",
+         f"**{e.fit_score:.0f}점** · {BADGE[e.eligibility]} · {PROGRAM_KO.get(n.program, n.program)} · {_where(n, u)}"
+         f" · 마감 {dday(n, today)} · {links.md('공고 원문', n.url)}", ""]
+    rows = []
+    if o is not None:
+        tag = f" ({o.label})" if o.label and not o.converted else ""
+        rows.append(("💰 추천 조건", f"{won(o.deposit)} / 월 {won(o.monthly)}{tag}"
+                     + (f"<br>월세→보증금 전환 적용 · 원래 {won(o.base_deposit)} / 월 {won(o.base_monthly)}" if o.converted else "")))
+        if prefs.budget.equity is not None:
+            rows.append(("💸 월 부담", "<br>".join(_burden_lines(o, prefs)) + f"<br>관리비 별도(약 {won(prefs.budget.mgmt_fee)})"))
+    if u and (u.address or u.complex_name):
+        rows.append(("📍 단지", " · ".join(dict.fromkeys(x for x in (u.complex_name, u.address) if x))))
     if e.role_note:
-        L.append(f"- 신청자 추천: {role_text(e)}")
-    by = f" ({role_label(e, profile)} 명의 기준)" if e.applicant_role in ("me", "spouse") else ""
-    L.append(f"- 자격 판정{by}: **{MARK[e.eligibility]}** — " + "; ".join(f"{c.item} {MARK[c.status]}({c.detail})" for c in e.checks))
+        rows.append(("👤 신청 명의", role_text(e)))
+    todo = [f"{c.item}: {c.detail.split(' — ')[0]}" for c in e.checks if c.status in ("FAIL", "WARN", "UNKNOWN")]
+    todo += [x for x in e.flags if not x.startswith("마감 D-")]
+    if todo:
+        rows.append(("⚠️ 확인할 점", "<br>".join(todo)))
+    if rows:
+        L += ["| 항목 | 내용 |", "|---|---|"] + [f"| {k} | {v.replace('|', '/')} |" for k, v in rows] + [""]
     if n.units:
-        ok = [u for u in n.units
-              if (u.district or n.district) not in prefs.excluded_districts
-              and (u.exclusive_area_m2 or 0) >= prefs.min_area_m2 - 3]
-        L.append(f"- 신혼부부 공급 세대(추출): {len(n.units)}개 타입, 지역·면적(≥{prefs.min_area_m2 - 3:g}㎡) 충족 {len(ok)}개")
-        for u in sorted(ok, key=lambda x: -(x.exclusive_area_m2 or 0))[:8]:
-            L.append(f"  - {u.complex_name or ''} {u.address or ''} | {u.supply_kind or ''} {u.target_group} {u.unit_type or ''} "
-                     f"전용 {u.exclusive_area_m2}㎡ ×{u.count or '?'} | "
-                     + " · ".join(_opt_short(o, prefs) for o in u.options[:6]))
-    bo = _best_opt(e.best_unit, prefs)
-    if bo is not None and prefs.budget.equity is not None:
-        L.append(f"- **월 부담금액(월세+대출 납입)**: {burden_text(bo, prefs)} · 관리비 별도(추정 {won(prefs.budget.mgmt_fee)})")
-        if bo.converted:
-            L.append(f"  - 월세 최소화: 기본 {won(bo.base_deposit)}/월 {won(bo.base_monthly)} → 전환 {won(bo.deposit)}/월 {won(bo.monthly)} "
-                     f"({bo.label}). 전환이율이 대출금리보다 높아 대출로 보증금을 늘리는 편이 월 부담이 작음")
-    if e.flags:
-        L.append("- 비고: " + " / ".join(e.flags))
+        ok = [x for x in n.units if (x.district or n.district) not in prefs.excluded_districts
+              and (x.exclusive_area_m2 or 0) >= prefs.min_area_m2 - 3]
+        show = sorted(ok or n.units, key=lambda x: -(x.exclusive_area_m2 or 0))[:8]
+        L.append(f"**세대별 조건** — 신혼부부 {len(n.units)}개 타입 중 "
+                 + (f"지역·면적(≥{prefs.min_area_m2 - 3:g}㎡) 충족 {len(ok)}개" if ok else f"면적 기준 충족 없음, 전체 표시"))
+        L += ["", "| 단지·타입 | 전용 | 세대 | 보증금 / 월세 | 월 부담 |", "|---|--:|--:|---|--:|"]
+        for x in show:
+            name = " ".join(filter(None, [x.complex_name, x.unit_type, x.supply_kind])) or (x.target_group or "-")
+            for k, op in enumerate(x.options[:4] or [None]):
+                tag = " (전환)" if op and op.converted else (f" ({op.label})" if op and op.label else "")
+                first = k == 0
+                L.append(f"| {name if first else ''} | {f'{x.exclusive_area_m2:g}㎡' if first and x.exclusive_area_m2 else ''} | "
+                         f"{(x.count or '?') if first else ''} | {_money(op)}{tag} | {_burden_short(op, prefs).strip('*')} |")
+        L.append("")
+    by = f" — {role_label(e, profile)} 명의 기준" if e.applicant_role in ("me", "spouse") else ""
+    L.append(f"**자격 판정{by}**")
+    L += [f"- {ICON[c.status]} {c.item}: {c.detail}" for c in e.checks]
     if n.notes:
-        L.append("- 메모: " + " / ".join(n.notes))
+        L.append(f"- 진단: {' / '.join(dict.fromkeys(n.notes))}")
+    L.append("")
     return L
 
 
@@ -188,73 +276,83 @@ def cadence(state: dict, today) -> list[str]:
 def render(res: dict, profile: Profile, prefs, rules: dict) -> str:
     today = res["today"]
     notices, evals = res["notices"], res["evals"]
-    L = [f"# 공공임대 일일 리포트 — {today}", ""]
-    L.append(f"- 실행 모드: {'LH 원문 접근 가능 — SH·LH·청년안심 원문 수집' if res.get('mode') == 'kr' else 'LH 원문 차단 — SH·청년안심만 원문, LH는 목록만'}")
-    L.append("- 소스: " + " · ".join(f"{k} {v}" for k, v in res["sources"].items()))
-    L.append(f"- 수집 {len(notices)}건 · 신규 {len(res['new'])}건{' (최초 실행: 전부 신규 처리)' if res['first_run'] else ''}"
-             f" · 변경 {len(res['changed'])}건 · 신혼부부 관련 진행중 {len(res['open'])}건")
-    tot, ratio = income_total(profile), income_ratio(profile, rules)
-    if tot is not None:
-        n = household_size(profile)
-        L.append(f"- 가구 {n}인 · 월소득 {won(tot)} = 도시근로자 월평균소득({won(income_base(rules, n))})의 **{ratio:.0f}%**"
-                 f"{' · 맞벌이' if is_dual(profile) else ''}")
-    else:
-        L.append("- 프로필 소득 미입력 → 자격은 '미확인'으로 표시 (config/profile.yaml 작성 필요)")
-    me, sp = profile.applicant.name or "나", profile.spouse.name or "배우자"
-    L.append(f"- 개인 항목 입력: {me} [{', '.join(person_inputs(profile, 'applicant')) or '미입력'}]"
-             f" · {sp} [{', '.join(person_inputs(profile, 'spouse')) or '미입력'}]")
-    L.append("")
-
+    links = Links()
     items = sorted(((notices[u], e) for u, e in evals.items()), key=lambda t: -t[1].fit_score)
     rec = [(n, e) for n, e in items if not e.excluded_reason and not (n.citywide and not n.units) and e.fit_score >= 55]
     city = [(n, e) for n, e in items if not e.excluded_reason and n.citywide and not n.units]
     other = [(n, e) for n, e in items if not e.excluded_reason and (n, e) not in rec and (n, e) not in city]
     excl = [(n, e) for n, e in items if e.excluded_reason]
+    soon = [n for n, e in rec + city + other if n.deadline and 0 <= (n.deadline - today).days <= 3]
+    me, sp = profile.applicant.name or "나", profile.spouse.name or "배우자"
 
-    head = ("| 점수 | 사업 | 공고 | 자치구 | 역·도보(추정) | 전용 | 보증금/월세(월세 최소화) → 월 부담(월세+대출 납입) | 자격 | 신청 명의 | 마감/상태 |\n"
-            "|---|---|---|---|---|---|---|---|---|---|")
-    L += ["## 1. 누구 명의로 신청할까 (나 vs 배우자)", "",
-          f"{me}·{sp}를 각각 신청자로 놓고 자격 → 순위 → 가점 → 동점 처리 순으로 비교한 결과. "
-          "연령·본인 명의 청약통장·서울/자치구 거주기간·무주택 기산일(만 30세)은 **신청자 본인** 기준, "
-          "소득·자산·무주택 여부는 세대 기준이라 같다. 미리내집 청약 회차만 부부 합산.", ""]
-    L += role_summary(rec + city + other, profile) + [""]
-    L += ["## 2. 추천 (진행중 · 조건 부합도순)", ""]
+    L = [f"# 🏠 공공임대 브리핑 — {today}({WEEK[today.weekday()]})", ""]
+    L.append(f"> **추천 {len(rec)}건** · 마감 3일 이내 {len(soon)}건 · 신혼부부 관련 진행중 {len(res['open'])}건"
+             f" (신규 {len(res['new'])} · 변경 {len(res['changed'])}{' · 최초 실행' if res['first_run'] else ''})  ")
+    tot, ratio = income_total(profile), income_ratio(profile, rules)
+    if tot is not None:
+        n_ = household_size(profile)
+        L.append(f"> 가구 {n_}인 · 소득 {won(tot)} = 기준 {won(income_base(rules, n_))}의 **{ratio:.0f}%**"
+                 f"{' · 맞벌이' if is_dual(profile) else ''}"
+                 + (f" · 자기자금 {won(prefs.budget.equity)}" if prefs.budget.equity is not None else ""))
+    else:
+        L.append("> ❔ 프로필 소득 미입력 → 자격은 '미확인' (config/profile.yaml 작성 필요)")
+    miss = [w for w, h in ((me, "applicant"), (sp, "spouse")) if not person_inputs(profile, h)]
+    if miss:
+        L.append(f">  \n> ❔ {', '.join(miss)} 개인 항목(생년월일·서울 전입일·청약통장) 미입력 → 연령·가점·신청 명의 판정이 제한됨")
+    L.append("")
+
+    L += ["## 1. 추천 한눈에 보기", ""]
     if rec:
-        L += [head] + [_row(n, e, prefs, profile) for n, e in rec] + [""]
-        for n, e in rec:
-            L += _detail(n, e, prefs, profile) + [""]
+        L += SUMMARY_HEAD + [_summary_row(n, e, prefs, profile, links, today) for n, e in rec]
+        L += ["", "월 부담 = 월세 + 대출이자(만기일시 기준, 관리비 별도). 보증금/월세는 공고 조건 중 월 부담이 가장 작은 것.", ""]
     else:
-        L += ["오늘 기준 추천 임계(55점) 이상 공고 없음.", ""]
+        L += ["오늘 추천 기준(55점) 이상 공고 없음.", ""]
 
-    L += ["## 3. 세대 목록 미확보 공고 — 원문 확인 필요", "",
-          ("LH 원문·API가 차단된 환경: LH 공고는 세대 정보를 읽지 못함. 자격·사업 유형만 판정."
-           if res.get("mode") != "kr" else
-           "첨부에서 세대 표를 추출하지 못한 공고(LH API 키 미설정·첨부 형식 미지원·다운로드 실패). 비고의 진단 메시지 참고."), ""]
+    L += ["## 2. 누구 명의로 신청할까", "",
+          f"{me}·{sp}를 각각 신청자로 놓고 자격 → 순위 → 가점 → 동점 처리 순으로 비교. "
+          "연령·본인 명의 청약통장·거주기간은 신청자 본인 기준, 소득·자산·무주택은 세대 기준.", ""]
+    L += role_summary(rec + city + other, profile) + [""]
+
+    L += ["## 3. 추천 공고 상세", ""]
+    if rec:
+        for i, (n, e) in enumerate(rec, 1):
+            L += _card(i, n, e, prefs, profile, links, today)
+    else:
+        L += ["해당 없음.", ""]
+
+    L += ["## 4. 원문 확인 필요 (세대 표를 못 읽은 공고)", ""]
     if city:
-        L += [head] + [_row(n, e, prefs, profile) for n, e in city] + [""]
+        L += SUMMARY_HEAD + [_summary_row(n, e, prefs, profile, links, today) for n, e in city] + [""]
         for n, e in city:
-            L += _detail(n, e, prefs, profile) + [""]
+            if n.notes:
+                L.append(f"- {short_title(n.title)}: {' / '.join(dict.fromkeys(n.notes))}")
+        L.append("")
     else:
         L += ["해당 없음.", ""]
 
-    L += ["## 4. 참고 (조건 일부 벗어남 · 유동 범위)", ""]
+    L += ["## 5. 참고 (점수 55점 미만 · 조건 일부 벗어남)", ""]
     if other:
-        L += [head] + [_row(n, e, prefs, profile) for n, e in other] + [""]
+        L += SUMMARY_HEAD + [_summary_row(n, e, prefs, profile, links, today) for n, e in other] + [""]
     else:
         L += ["해당 없음.", ""]
 
-    L += ["## 5. 다음 공고 예상 (게시 이력 기반, 참고용)", ""]
-    L += cadence(res.get("state") or {}, today)
-    L += [""]
+    L += ["## 6. 다음 공고 예상 (게시 이력 기반, 참고용)", ""]
+    L += cadence(res.get("state") or {}, today) + [""]
 
-    L += ["## 6. 제외 요약", ""]
-    c = Counter(e.excluded_reason.split(":")[0] for _, e in excl)
-    L += [f"- {k}: {v}건" for k, v in c.most_common()] or ["- 없음"]
-    for n, e in excl[:15]:
-        L.append(f"  - {n.title[:50]} → {e.excluded_reason}")
-    L += ["", "## 7. 한계", "",
-          "- 역 도보시간 = 직선거리 × 1.3 ÷ 75 m/분 (역 좌표: Wikidata 중심점). 청년안심주택은 역 350 m 이내 규정으로 처리.",
+    L += ["## 7. 제외된 공고", ""]
+    if excl:
+        L += ["| 사유 | 공고 |", "|---|---|"]
+        for n, e in sorted(excl, key=lambda t: t[1].excluded_reason or ""):
+            L.append(f"| {e.excluded_reason} | {links.md(short_title(n.title, 50), n.url)} |")
+    else:
+        L.append("없음.")
+    L += ["", "## 8. 수집 상태 · 한계", ""]
+    L.append(f"- 실행 모드: {'LH 원문 접근 가능 — SH·LH·청년안심 원문 수집' if res.get('mode') == 'kr' else 'LH 원문 차단 — SH·청년안심만 원문, LH는 목록만'}")
+    L.append("- 소스: " + " · ".join(f"{k} {v}" for k, v in res["sources"].items()))
+    L += ["- 역 도보시간 = 직선거리 × 1.3 ÷ 75 m/분 (역 좌표: Wikidata). 청년안심주택은 역 350 m 이내 규정으로 처리.",
           "- PDF 표 자동추출 결과는 오차 가능 → 신청 전 공고문 원문 확인.",
           "- 자격 기준값은 config/rules.yaml (출처·기준일 명시). 공고별 예외 조항은 반영 못 할 수 있음.",
-          "- 신청 명의 비교는 공고 원문으로 확인한 개인 기준(연령·본인 통장·거주기간)만 반영. 세대주 요건·서류 명의는 공고별로 확인."]
-    return "\n".join(L)
+          "- 신청 명의 비교는 공고 원문으로 확인한 개인 기준(연령·본인 통장·거주기간)만 반영. 세대주 요건·서류 명의는 공고별로 확인.",
+          ""]
+    L += links.footer()
+    return "\n".join(L) + "\n"
