@@ -164,6 +164,9 @@ class TestDiscordPayloads(unittest.TestCase):
         self.assertLessEqual(len(payloads[0]["content"]), 2000)
         self.assertIn("신청 명의", payloads[0]["content"])
         self.assertNotIn("](http", payloads[0]["content"])      # 링크 미리보기 억제: ](<url>)
+        top = build_payloads(self._res(), Profile(), Preferences(), RULES, "# r", notion_url="https://www.notion.so/abc")[0]
+        self.assertIn("노션에서 오늘 리포트 열기", top["content"].splitlines()[2])      # 제목·건수 바로 다음 줄
+        self.assertEqual(top["embeds"][0]["url"], "https://www.notion.so/abc")
         self.assertIn("👤 신청 명의", [f["name"] for f in payloads[1]["embeds"][0]["fields"]])
         self.assertIsNotNone(payloads[0]["file"])
         embeds = [e for p in payloads[1:] for e in p["embeds"]]

@@ -147,6 +147,8 @@ def build_payloads(res: dict, profile, prefs, rules: dict, report_md: str, min_s
     soon = [(n, e) for n, e in items if not e.excluded_reason and n.deadline and 0 <= (n.deadline - today).days <= 3]
     lines = [f"## 🏠 공공임대 브리핑 · {today.month}월 {today.day}일({WEEK[today.weekday()]})",
              f"**추천 {len(rec)}건** · 신규 {len(res['new'])} · 신혼부부 관련 진행중 {len(res['open'])}"]
+    if notion_url:
+        lines.append(f"### 📒 [노션에서 오늘 리포트 열기](<{notion_url}>)")
     tot = income_total(profile)
     if tot is not None:
         n_ = household_size(profile)
@@ -164,13 +166,16 @@ def build_payloads(res: dict, profile, prefs, rules: dict, report_md: str, min_s
         lines += ["", "**👤 신청 명의**"] + [f"- {k}: {'/'.join(sorted(v))}" for k, v in roles.items()]
     if not rec:
         lines += ["", f"오늘은 추천 기준({min_score:.0f}점) 이상 공고가 없습니다."]
-    if notion_url:
-        lines += ["", f"📒 [노션에서 전체 리포트 보기](<{notion_url}>)"]
     bad = [k for k, v in res["sources"].items() if not str(v).startswith("OK")]
     if notion_err:
         bad.append(f"노션 발행({notion_err})")
     lines += ["", "-# " + ("수집 모두 정상" if not bad else "⚠️ 오류: " + ", ".join(bad)) + " · 전체 내용은 첨부 리포트"]
-    payloads = [{"content": _cut("\n".join(lines), 2000), "embeds": [],
+    head_embeds = []
+    if notion_url:
+        head_embeds.append({"title": f"📒 공공임대 브리핑 {today} — 노션에서 열기", "url": notion_url,
+                            "description": f"추천 {len(rec)}건 · 공고별 조건·월 부담·자격 판정 전체",
+                            "color": 0x2F80ED})
+    payloads = [{"content": _cut("\n".join(lines), 2000), "embeds": head_embeds,
                  "file": (f"report-{today}.md", report_md.encode("utf-8"))}]
     for chunk in pack([notice_embed(n, e, prefs, profile, today) for n, e in rec[:20]]):
         payloads.append({"content": None, "embeds": chunk, "file": None})
