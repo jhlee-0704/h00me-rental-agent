@@ -33,13 +33,21 @@ _INLINE = re.compile(
 
 
 def page_id(s: str | None) -> str | None:
-    """페이지 URL이나 ID → 32자리 ID."""
+    """페이지 URL이나 ID → 32자리 ID.
+
+    URL이면 경로(물음표 앞) 마지막 ID를 쓴다. 단 '?p=<ID>'(다른 페이지 안에서 연 페이지)는 그 ID.
+    '?v=<ID>'(데이터베이스 보기 ID)나 '?pvs=', '?source=' 같은 꼬리는 무시.
+    """
     if not s:
         return None
-    m = None
-    for m in _ID_RE.finditer(s):
-        pass                                    # URL 마지막에 있는 ID
-    return (m.group(1) or m.group(2)).replace("-", "").lower() if m else None
+    s = s.strip().strip('"').strip("'")
+    path, _, query = s.partition("?")
+    m = re.search(r"(?:^|&)p=([0-9a-fA-F-]{32,36})", query)
+    target = m.group(1) if m else path
+    found = None
+    for found in _ID_RE.finditer(target):
+        pass
+    return (found.group(1) or found.group(2)).replace("-", "").lower() if found else None
 
 
 # ----------------------------------------------------------------------------- markdown → blocks
@@ -168,11 +176,20 @@ class Notion:
         raise RuntimeError(f"Notion {r.status_code}: 재시도 초과")
 
     def whoami(self) -> str:
-        me = self._call("GET", "/users/me")
-        pg = self._call("GET", f"/pages/{self.parent}")
-        title = "".join(t.get("plain_text", "") for p in pg.get("properties", {}).values()
-                        if p.get("type") == "title" for t in p.get("title", []))
-        return f"통합 '{me.get('name')}' → 부모 페이지 '{title or self.parent}'"
+        me = self._call("GET", "/users/me")             # 401이면 토큰 문제
+        try:
+            pg = self._call("GET", f"/pages/{self.parent}")
+        except RuntimeError as e:
+            if "404" in str(e):
+                raise RuntimeError(
+                    f"토큰은 정상(통합 '{me.get('name')}'), 그러나 페이지 ID {self.parent}를 볼 수 없음(404). "
+                    "① 그 페이지 ··· → 연결에 이 통합을 추가했는지 ② 링크가 데이터베이스가 아닌 일반 페이지인지 "
+                    "③ 통합을 만든 워크스페이스와 페이지의 워크스페이스가 같은지 확인") from None
+            raise
+        pg_title = None
+        pg_title = "".join(t.get("plain_text", "") for p in pg.get("properties", {}).values()
+                           if p.get("type") == "title" for t in p.get("title", []))
+        return f"통합 '{me.get('name')}' → 부모 페이지 '{pg_title or self.parent}'"
 
     def publish(self, title: str, md: str, old_page: str | None = None) -> tuple[str, str]:
         """부모 페이지 아래에 새 페이지 생성 → (page_id, url). old_page가 있으면 휴지통으로."""

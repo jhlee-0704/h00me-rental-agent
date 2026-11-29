@@ -476,6 +476,10 @@ class TestNotion(unittest.TestCase):
         self.assertEqual(page_id("https://www.notion.so/me/공공임대-리포트-1a2b3c4d5e6f47a8b9c0d1e2f3a4b5c6?pvs=4"),
                          "1a2b3c4d5e6f47a8b9c0d1e2f3a4b5c6")
         self.assertEqual(page_id("1a2b3c4d-5e6f-47a8-b9c0-d1e2f3a4b5c6"), "1a2b3c4d5e6f47a8b9c0d1e2f3a4b5c6")
+        self.assertEqual(page_id("https://www.notion.so/공공임대-리포트-1a2b3c4d5e6f47a8b9c0d1e2f3a4b5c6?v=9f8e7d6c5b4a39281706f5e4d3c2b1a0"),
+                         "1a2b3c4d5e6f47a8b9c0d1e2f3a4b5c6")          # ?v= 보기 ID 무시
+        self.assertEqual(page_id("https://www.notion.so/aaaabbbbccccddddeeeeffff00001111?p=1a2b3c4d5e6f47a8b9c0d1e2f3a4b5c6&pm=s"),
+                         "1a2b3c4d5e6f47a8b9c0d1e2f3a4b5c6")          # 미리보기로 연 페이지
 
     def test_blocks(self):
         from rental_agent.notion import md_to_blocks

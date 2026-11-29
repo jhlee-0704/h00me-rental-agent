@@ -186,7 +186,7 @@ def cmd_doctor(a) -> int:
         try:
             line("노션", True, nt.whoami())
         except Exception as e:
-            line("노션", False, str(e)[:200] + " — 부모 페이지에 통합을 연결했는지 확인(페이지 ··· → 연결)")
+            line("노션", False, str(e)[:400])
     elif env.get("NOTION_TOKEN") or env.get("NOTION_PARENT_PAGE_ID"):
         line("노션", False, "NOTION_TOKEN과 NOTION_PARENT_PAGE_ID 둘 다 필요")
     else:
