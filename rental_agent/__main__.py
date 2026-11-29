@@ -66,6 +66,7 @@ def _run(a) -> int:
     (ROOT / "data" / "latest.json").write_text(json.dumps(dump, ensure_ascii=False, indent=1), encoding="utf-8")
     print(md if a.print else f"report: {out / 'latest.md'}")
     if a.notify:
+        notion_url, notion_err = _publish_notion(md, today)
         from .notify import Discord, build_payloads
         policy = (env.get("NOTIFY_POLICY") or "always").lower()
         relevant_new = [u for u in res["new"] | res["changed"] if u in res["evals"] and not res["evals"][u].excluded_reason]
@@ -77,9 +78,29 @@ def _run(a) -> int:
         if not d.configured():
             print("[error] 디스코드 설정 없음(.env: DISCORD_BOT_TOKEN+DISCORD_CHANNEL_ID|USER_ID 또는 DISCORD_WEBHOOK_URL)", file=sys.stderr)
             return 2
-        n = d.send_all(build_payloads(res, profile, prefs, rules, md))
+        n = d.send_all(build_payloads(res, profile, prefs, rules, md, notion_url=notion_url, notion_err=notion_err))
         print(f"discord: {n} message(s) sent")
     return 0
+
+
+def _publish_notion(md: str, today) -> tuple[str | None, str | None]:
+    """노션 설정이 있으면 그날 페이지 발행 → (url, 오류). 실패해도 디스코드 전송은 계속."""
+    from .notion import Notion
+    from .pipeline import load_state, save_state
+    nt = Notion()
+    if not nt.configured():
+        return None, None
+    try:
+        st = load_state()
+        pages = st.setdefault("notion_pages", {})
+        pid, url = nt.publish(f"공공임대 브리핑 {today}", md, old_page=pages.get(str(today)))
+        pages[str(today)] = pid
+        save_state(st)
+        print(f"notion: {url}")
+        return url, None
+    except Exception as e:
+        print(f"[warn] 노션 발행 실패: {e}", file=sys.stderr)
+        return None, f"{type(e).__name__}: {str(e)[:150]}"
 
 
 def cmd_notify_test(a) -> int:
@@ -159,6 +180,17 @@ def cmd_doctor(a) -> int:
             line("디스코드", False, str(e)[:200])
     else:
         line("디스코드", False, "미설정 — .env에 DISCORD_* 입력")
+    from .notion import Notion
+    nt = Notion()
+    if nt.configured():
+        try:
+            line("노션", True, nt.whoami())
+        except Exception as e:
+            line("노션", False, str(e)[:200] + " — 부모 페이지에 통합을 연결했는지 확인(페이지 ··· → 연결)")
+    elif env.get("NOTION_TOKEN") or env.get("NOTION_PARENT_PAGE_ID"):
+        line("노션", False, "NOTION_TOKEN과 NOTION_PARENT_PAGE_ID 둘 다 필요")
+    else:
+        line("노션", None, "미설정 — 리포트는 디스코드 첨부·reports 폴더로만")
     prof = ROOT / "config" / "profile.yaml"
     line("프로필", prof.exists() or None, str(prof) if prof.exists() else "config/profile.yaml 없음(예시 사용)")
     return 0 if ok else 1

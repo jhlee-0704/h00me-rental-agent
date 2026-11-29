@@ -66,6 +66,16 @@ python -m pip install -r requirements.txt
 https://developers.kakao.com → 내 애플리케이션 → 앱 추가 → REST API 키 → `KAKAO_REST_API_KEY`.
 있으면 단지 주소를 건물 단위로 좌표화해 **역 도보시간**을 계산한다(없으면 청년안심주택만 '역 350m 이내' 규정으로 계산).
 
+### 2-5. 선택: 노션 페이지로 리포트 받기
+1. https://www.notion.so/profile/integrations → **새 통합** → 유형 **내부**, 워크스페이스 선택 → 저장 →
+   **내부 통합 시크릿** 복사 → `.env`의 `NOTION_TOKEN`
+2. 노션에 리포트를 모을 페이지(예: "공공임대 리포트")를 만들고, 오른쪽 위 **··· → 연결 → 방금 만든 통합** 추가
+3. 그 페이지의 **링크 복사** → `.env`의 `NOTION_PARENT_PAGE_ID` (링크 그대로 넣어도 됨)
+4. `python -m rental_agent doctor`에서 `노션` 줄이 OK인지 확인
+
+`run --notify` 때마다 그 페이지 아래에 **공공임대 브리핑 YYYY-MM-DD** 하위 페이지가 생기고, 디스코드 요약에 링크가 붙는다.
+같은 날 다시 실행하면 그날 페이지를 새로 만든다(이전 것은 노션 휴지통). 노션이 실패해도 디스코드 전송은 계속된다.
+
 ### 2-4. 프로필·선호
 - `config/profile.yaml`: 묶음 형식 — 세대 공통 `household`(혼인·자녀·거주구), `income`(부부합산 세전·실수령·맞벌이),
   `assets`(현금·총자산·차), `housing`(무주택·처분일), `extras` + 개인별 `me`/`spouse`

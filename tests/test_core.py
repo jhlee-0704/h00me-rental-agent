@@ -463,3 +463,67 @@ class TestSiteDistrict(unittest.TestCase):
         site_gu(n, "- 주택위치 : 서울특별시 은평구 불광동 302-13번지 외 1필지 (3,6호선 연신내역 3번 출구)")
         self.assertEqual(n.district, "은평구")
         self.assertTrue(any("사이트 분류 중랑구" in x for x in n.notes))
+
+
+class TestNotion(unittest.TestCase):
+    MD = ("# 🏠 공공임대 브리핑 — 2026-11-29(일)\n\n> **추천 3건** · 마감 2건  \n> 가구 2인\n\n## 1. 추천\n\n"
+          "| 점수 | 공고 | 월 부담 |\n|--:|---|--:|\n| 90 | [[정정공고]서울삼전 행복주택][L1] | **38만** |\n\n"
+          "| 항목 | 내용 |\n|---|---|\n| 💸 월 부담 | **38만** = 월세 25만<br>관리비 별도 |\n\n"
+          "- ✅ 대상: 혼인 2.1년\n일반 문단 [원문](<https://example.org/b>)\n\n[L1]: https://example.org/a\n")
+
+    def test_page_id(self):
+        from rental_agent.notion import page_id
+        self.assertEqual(page_id("https://www.notion.so/me/공공임대-리포트-1a2b3c4d5e6f47a8b9c0d1e2f3a4b5c6?pvs=4"),
+                         "1a2b3c4d5e6f47a8b9c0d1e2f3a4b5c6")
+        self.assertEqual(page_id("1a2b3c4d-5e6f-47a8-b9c0-d1e2f3a4b5c6"), "1a2b3c4d5e6f47a8b9c0d1e2f3a4b5c6")
+
+    def test_blocks(self):
+        from rental_agent.notion import md_to_blocks
+        b = md_to_blocks(self.MD)
+        self.assertEqual([x["type"] for x in b], ["heading_1", "quote", "heading_2", "table", "table", "bulleted_list_item", "paragraph"])
+        row = b[3]["table"]["children"][1]["table_row"]["cells"]
+        link = [t for t in row[1] if t["text"].get("link")][0]
+        self.assertEqual(link["text"]["content"], "[정정공고]서울삼전 행복주택")
+        self.assertEqual(link["text"]["link"]["url"], "https://example.org/a")
+        self.assertTrue(row[2][0]["annotations"]["bold"])
+        self.assertEqual(b[3]["table"]["table_width"], 3)
+        self.assertEqual(len(b[3]["table"]["children"]), 2)            # 구분선 행 제외
+        cell = b[4]["table"]["children"][1]["table_row"]["cells"][1]
+        self.assertIn("\n", "".join(t["text"]["content"] for t in cell))   # <br> → 줄바꿈
+        self.assertEqual(b[6]["paragraph"]["rich_text"][1]["text"]["link"]["url"], "https://example.org/b")
+
+    def test_limits_on_long_report(self):
+        from rental_agent.notion import chunks, md_to_blocks
+        md = "\n".join(f"- 항목 {i} " + "가" * 3000 for i in range(250))
+        parts = chunks(md_to_blocks(md))
+        self.assertTrue(all(len(p) <= 100 for p in parts))
+        self.assertEqual(sum(len(p) for p in parts), 250)
+        for p in parts:
+            for blk in p:
+                self.assertTrue(all(len(t["text"]["content"]) <= 2000 for t in blk["bulleted_list_item"]["rich_text"]))
+
+    def test_publish_calls(self):
+        import os
+        from unittest import mock
+        from rental_agent import notion
+        calls = []
+
+        class R:
+            def __init__(self, js):
+                self.status_code, self._js, self.headers, self.text = 200, js, {}, ""
+
+            def json(self):
+                return self._js
+
+        def fake(method, url, timeout=None, json=None):
+            calls.append((method, url.replace(notion.API, ""), json))
+            return R({"id": "newpage", "url": "https://www.notion.so/newpage"})
+        with mock.patch.dict(os.environ, {"NOTION_TOKEN": "x", "NOTION_PARENT_PAGE_ID": "1a2b3c4d5e6f47a8b9c0d1e2f3a4b5c6"}):
+            nt = notion.Notion()
+            nt.s.request = fake
+            md = "\n".join(f"- {i}" for i in range(150))
+            pid, url = nt.publish("공공임대 브리핑 2026-11-29", md, old_page="oldpage")
+        self.assertEqual((pid, url), ("newpage", "https://www.notion.so/newpage"))
+        self.assertEqual([(m, u) for m, u, _ in calls], [("PATCH", "/pages/oldpage"), ("POST", "/pages"), ("PATCH", "/blocks/newpage/children")])
+        self.assertEqual(calls[1][2]["parent"], {"page_id": "1a2b3c4d5e6f47a8b9c0d1e2f3a4b5c6"})
+        self.assertEqual(len(calls[1][2]["children"]) + len(calls[2][2]["children"]), 150)

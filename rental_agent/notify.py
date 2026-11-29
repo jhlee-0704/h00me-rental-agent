@@ -137,7 +137,8 @@ def pack(embeds: list[dict]) -> list[list[dict]]:
     return msgs
 
 
-def build_payloads(res: dict, profile, prefs, rules: dict, report_md: str, min_score: float = 55) -> list[dict]:
+def build_payloads(res: dict, profile, prefs, rules: dict, report_md: str, min_score: float = 55,
+                   notion_url: str | None = None, notion_err: str | None = None) -> list[dict]:
     today = res["today"]
     notices, evals = res["notices"], res["evals"]
     items = sorted(((notices[u], e) for u, e in evals.items()), key=lambda t: -t[1].fit_score)
@@ -163,8 +164,12 @@ def build_payloads(res: dict, profile, prefs, rules: dict, report_md: str, min_s
         lines += ["", "**👤 신청 명의**"] + [f"- {k}: {'/'.join(sorted(v))}" for k, v in roles.items()]
     if not rec:
         lines += ["", f"오늘은 추천 기준({min_score:.0f}점) 이상 공고가 없습니다."]
+    if notion_url:
+        lines += ["", f"📒 [노션에서 전체 리포트 보기](<{notion_url}>)"]
     bad = [k for k, v in res["sources"].items() if not str(v).startswith("OK")]
-    lines += ["", "-# 수집 " + ("모두 정상" if not bad else "오류: " + ", ".join(bad)) + " · 전체 내용은 첨부 리포트"]
+    if notion_err:
+        bad.append(f"노션 발행({notion_err})")
+    lines += ["", "-# " + ("수집 모두 정상" if not bad else "⚠️ 오류: " + ", ".join(bad)) + " · 전체 내용은 첨부 리포트"]
     payloads = [{"content": _cut("\n".join(lines), 2000), "embeds": [],
                  "file": (f"report-{today}.md", report_md.encode("utf-8"))}]
     for chunk in pack([notice_embed(n, e, prefs, profile, today) for n, e in rec[:20]]):
