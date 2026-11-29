@@ -169,17 +169,16 @@ def build_payloads(res: dict, profile, prefs, rules: dict, report_md: str, min_s
     if notion_err:
         bad.append(f"노션 발행({notion_err})")
     lines += ["", "-# " + ("수집 모두 정상" if not bad else "⚠️ 오류: " + ", ".join(bad)) + " · 전체 내용은 첨부 리포트"]
-    if notion_url:
-        lines += ["", f"### 📒 [노션에서 오늘 리포트 열기](<{notion_url}>)"]
-    head_embeds = []
-    if notion_url:
-        head_embeds.append({"title": f"📒 공공임대 브리핑 {today} — 노션에서 열기", "url": notion_url,
-                            "description": f"추천 {len(rec)}건 · 공고별 조건·월 부담·자격 판정 전체",
-                            "color": 0x2F80ED})
-    payloads = [{"content": _cut("\n".join(lines), 2000), "embeds": head_embeds,
+    payloads = [{"content": _cut("\n".join(lines), 2000), "embeds": [],
                  "file": (f"report-{today}.md", report_md.encode("utf-8"))}]
     for chunk in pack([notice_embed(n, e, prefs, profile, today) for n, e in rec[:20]]):
         payloads.append({"content": None, "embeds": chunk, "file": None})
+    if notion_url:                       # 맨 마지막 메시지: 큰 제목 링크 + 카드
+        payloads.append({"content": f"# 📒 [노션에서 오늘 리포트 열기](<{notion_url}>)",
+                         "embeds": [{"title": f"공공임대 브리핑 {today} 전체 리포트 →", "url": notion_url,
+                                     "description": f"추천 {len(rec)}건 · 공고별 조건 · 월 부담 · 자격 판정 · 신청 명의",
+                                     "color": 0x2F80ED}],
+                         "file": None})
     return payloads
 
 
