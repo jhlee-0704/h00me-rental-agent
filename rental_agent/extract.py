@@ -25,10 +25,14 @@ import pdfplumber
 
 from .models import RentOption, Unit
 
+# 추출 로직이 바뀌면 올린다 → 캐시된 units.json을 버리고 첨부에서 다시 추출
+EXTRACT_VERSION = 2
+
 AREA_DEC = re.compile(r"(?<![\d.])(\d{2,3}\.\d{1,2})(?![\d.])")
 AREA_TYPE = re.compile(r"^(\d{2,3})\s*([A-Za-z]{0,2})(?:형)?(?:\s*\(.*\))?$")
 INT_RE = re.compile(r"^\d{1,4}$")
 NUM_RE = re.compile(r"^-?[\d,]+$")
+DEC_RE = re.compile(r"^\d{1,3}\.\d{1,2}$")
 MONEY_RE = re.compile(r"^\d{1,3}(,\d{3})+$")
 NEWLYWED_RE = re.compile(r"신\s*혼")
 GROUP_RE = re.compile(r"신\s*혼|청\s*년|고\s*령|대학생|주거\s*급여|한부모|일\s*반\s*(공급)?$|수급")
@@ -48,6 +52,12 @@ def _num(s: str) -> int | None:
         return int(s.replace(",", ""))
     except ValueError:
         return None
+
+
+def _num_dec(s: str) -> float | None:
+    """'58.2' 같은 소수(만원 단위 월임대료). 정수는 _num."""
+    s = (s or "").replace(" ", "").replace(",", "")
+    return float(s) if DEC_RE.match(s) else None
 
 
 def _scale_hint(text: str) -> str | None:
@@ -200,6 +210,7 @@ def _area_from(cells: list[str], roles: dict) -> tuple[float | None, str | None]
 def units_from_rows(rows: list[list[str]], *, page=None, table=None, page_text: str = "",
                     carry: dict | None = None, all_rows: bool = False) -> list[Unit]:
     carry = carry if carry is not None else {}
+    raw_rows = rows
     rows = [[_clean(c) for c in r] for r in rows]
     def _is_data(r):
         n_money = sum(bool(MONEY_RE.match(c.replace(" ", ""))) for c in r)
@@ -274,6 +285,9 @@ def units_from_rows(rows: list[list[str]], *, page=None, table=None, page_text: 
             grp = next((c for c in r if GROUP_RE.search(c) and len(c) <= 30), "")
         area, utype = _area_from(r, roles)
         new_cplx = bool(cplx) and cplx != ff["cplx"]
+        if area is None and grp and units and not new_cplx and roles["area"] \
+                and all(j < len(raw_rows[i]) and raw_rows[i][j] is None for j in roles["area"]):
+            area, utype = units[-1].exclusive_area_m2, units[-1].unit_type   # 세로 병합된 주택형·면적 셀
         if new_cplx:
             ff["cplx"] = cplx
             ff["group"] = None
@@ -311,6 +325,12 @@ def units_from_rows(rows: list[list[str]], *, page=None, table=None, page_text: 
             if roles["count"] is not None and roles["count"] < len(r) and INT_RE.match(r[roles["count"]] or "") \
                     and int(r[roles["count"]]) < 1000:
                 cur.count = int(r[roles["count"]])
+            money_j = [j for j, lab in enumerate(labels) if _money_kind(lab)]
+            if units and money_j and units[-1].options and units[-1].target_group == cur.target_group \
+                    and all(j < len(raw_rows[i]) and raw_rows[i][j] is None for j in money_j):
+                cur.options = [o.model_copy() for o in units[-1].options]   # 세로 병합 셀: 윗 행 조건 공유
+                if units[-1].supply_kind and not cur.supply_kind:
+                    cur.supply_kind = units[-1].supply_kind
             units.append(cur)
         elif cur is not None and area is None:
             pass                                   # continuation row → options only
@@ -322,10 +342,18 @@ def units_from_rows(rows: list[list[str]], *, page=None, table=None, page_text: 
         found = False
         for j, c in enumerate(r):
             v = _num(c)
-            if v is None:
-                continue
             lab = labels[j] if j < len(labels) else ""
             kind = _money_kind(lab)
+            if v is None and kind == "monthly" and dep is not None:
+                d = _num_dec(c)                       # 만원 단위 소수(예: 58.2 → 58.2만원)
+                scale = "천원" if "천원" in lab.replace(" ", "") else "만원"
+                if d is not None and scale == "만원" and (page_scale in (None, "만원")):
+                    cur.options.append(RentOption(deposit=dep, monthly=int(round(d * 10_000)), label=_opt_label(dep_lab, tier)))
+                    found = True
+                    dep = None
+                continue
+            if v is None:
+                continue
             if kind == "deposit":
                 dep, dep_lab, dep_j = _to_won(v, "deposit", lab, page_scale), lab, j
             elif kind == "monthly" and dep is not None:

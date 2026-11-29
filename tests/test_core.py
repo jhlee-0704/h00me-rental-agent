@@ -425,3 +425,19 @@ class TestApplicantRole(unittest.TestCase):
         self.assertIn("동점", note)
         rp2 = self._roles(self._p(me, sp, current_district="성동구"), "custom_nw", district="강북구")[1]
         self.assertIn("예상 2순위", {c.item: c.detail for c in rp2}["순위·가점(참고)"])
+
+
+class TestMergedRentCells(unittest.TestCase):
+    def test_decimal_manwon_rent_and_merged_rows(self):
+        from rental_agent.extract import units_from_rows
+        rows = [  # 회기역 하트리움(2026-11-26) 공급표 구조: 월임대료 만원 소수, B2~B4 가격 셀 세로 병합(None)
+            ["공급유형", None, "주거전용\n(타입)", "공급호수", "보증금 50%", None, "보증금70%", None],
+            [None, None, None, None, "보증금", "임대료", "보증금", "임대료"],
+            ["청년/\n신혼", "일반", "33.74㎡(B1)", "예비자", "12,300", "58.2", "17,200", "38.2"],
+            [None, None, "33.82㎡(B2)", "예비자", None, None, None, None],
+            ["합 계", None, None, "예비자", "", None, None, None],
+        ]
+        us = units_from_rows(rows, all_rows=False)
+        self.assertEqual([u.exclusive_area_m2 for u in us], [33.74, 33.82])
+        for u in us:
+            self.assertEqual([(o.deposit, o.monthly) for o in u.options], [(123_000_000, 582_000), (172_000_000, 382_000)])

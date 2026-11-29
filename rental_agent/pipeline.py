@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .classify import classify
 from .eligibility import evaluate_roles
-from .extract import conversion_rule, extract_units
+from .extract import EXTRACT_VERSION, conversion_rule, extract_units
 from .geo import districts_in_text, geocode
 from .http import Http, SourceUnavailable
 from .models import Evaluation, Notice, Preferences, Profile, Unit
@@ -105,6 +105,8 @@ def _load_cached(n: Notice, cd: Path) -> bool:
     if not meta.exists():
         return False
     d = json.loads(meta.read_text(encoding="utf-8"))
+    if d.get("v") != EXTRACT_VERSION:          # 추출기 개선 후 → 다시 추출
+        return False
     n.district = n.district or d.get("district")
     n.units = [Unit(**u) for u in d.get("units", [])]
     n.notes += d.get("notes", [])
@@ -165,7 +167,7 @@ def enrich(http: Http, n: Notice, mode: str) -> None:
     else:
         return
     _extract_all(n, cd)
-    (cd / "units.json").write_text(json.dumps({"district": n.district, "units": [u.model_dump() for u in n.units],
+    (cd / "units.json").write_text(json.dumps({"v": EXTRACT_VERSION, "district": n.district, "units": [u.model_dump() for u in n.units],
                                                "notes": n.notes, "extra": n.extra}, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
