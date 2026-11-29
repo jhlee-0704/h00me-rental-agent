@@ -59,7 +59,8 @@ python -m pip install -r requirements.txt
 2. 마이페이지 → 개발계정 → **일반 인증키(Decoding)** 복사 → `.env`의 `LH_API_KEY`
    (승인 직후 1~2시간은 'SERVICE KEY IS NOT REGISTERED' 응답이 날 수 있음)
 
-키가 없으면 LH 공고는 서울주거포털 목록 수준(제목·유형·마감)만 판정한다.
+키가 없어도 국내 IP면 LH 청약플러스 웹페이지에서 공고 상세·첨부를 받아 세대를 추출한다(목록은 서울주거포털 미러).
+키가 있으면 LH 공식 API로 목록(서울·경기·인천)과 단지·주택형별 공급정보까지 받아, 첨부 PDF 추출이 실패해도 세대 정보가 남는다.
 
 ### 2-3. 선택: 카카오 REST API 키
 https://developers.kakao.com → 내 애플리케이션 → 앱 추가 → REST API 키 → `KAKAO_REST_API_KEY`.
