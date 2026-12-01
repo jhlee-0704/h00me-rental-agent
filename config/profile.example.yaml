@@ -30,14 +30,14 @@ housing:
   past_long_jeonse_contract: null  # 과거 장기전세 계약일(있으면 감점)
 
 me:                              # 나 — 개인별 항목
-  name: 나                       # 리포트 표시 이름
+  name: 종훈                     # 리포트·디스코드에 표시할 이름(신청 명의 추천에 사용)
   birth_date: null               # 청년안심주택 신청자 19~39세, 무주택 기산(만30세), 장기전세·맞춤형 연령 가점
   seoul_since: null              # 서울 연속 거주 시작(최종 전입일) — 거주기간 가점
   district_since: null           # 현 자치구 연속 거주 시작 — 자치구 맞춤형 공고 가점·동점 처리
   subscription: {opened: null, payments: null}   # 본인 명의 주택청약종합저축 가입일·납입 인정 회차. 통장 없으면 subscription: null
 
 spouse:                          # 배우자(예비 배우자) — 같은 항목
-  name: 배우자
+  name: 지은
   birth_date: null
   seoul_since: null
   district_since: null

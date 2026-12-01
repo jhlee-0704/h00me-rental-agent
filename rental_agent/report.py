@@ -20,7 +20,7 @@ MARK = {"PASS": "적합", "WARN": "경계", "UNKNOWN": "미확인", "FAIL": "부
 
 
 def role_label(e: Evaluation, profile: Profile | None = None) -> str:
-    """신청 명의 짧은 표시: 나 / 배우자 / 무관."""
+    """신청 명의 짧은 표시: profile의 me/spouse 이름(없으면 나/배우자) 또는 무관."""
     me = (profile.applicant.name if profile else None) or "나"
     sp = (profile.spouse.name if profile else None) or "배우자"
     return {"me": me, "spouse": sp, "either": "무관"}.get(e.applicant_role or "", "-")
@@ -48,8 +48,7 @@ def role_summary(items: list, profile: Profile) -> list[str]:
         by.setdefault((prog, role_label(e, profile), role_reason(e)), []).append(n)
     if not by:
         return ["판정 대상 공고 없음."]
-    order = {"나": 0, "배우자": 0, "무관": 2}
-    rows = sorted(by.items(), key=lambda kv: (order.get(kv[0][1], 1), kv[0][0]))
+    rows = sorted(by.items(), key=lambda kv: (kv[0][1] == "무관", kv[0][0]))   # 명의가 갈리는 사업 먼저
     out = ["| 사업 | 신청 명의 | 근거 | 공고 |", "|---|---|---|---|"]
     for (prog, lab, why), ns in rows:
         out.append(f"| {prog} | **{lab}** | {why or '-'} | {len(ns)}건 |")
